@@ -6,7 +6,7 @@ import { usePluginRequests } from "./usePluginRequests";
 const PAGE_CACHE_TTL = 5 * 60_000;
 const PAGE_CACHE_LIMIT = 80;
 const PAGE_DISK_KEY = "hpp.pageCache";
-const PAGE_DISK_TTL = 12 * 60 * 60_000;
+const PAGE_DISK_TTL = 7 * 24 * 60 * 60_000;
 const PAGE_DISK_LIMIT = 60;
 const pageCache = new Map<string, { page: Page<unknown>; at: number }>();
 type DiskPage = { page: Page<unknown>; at: number };
@@ -66,10 +66,12 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   };
   useEffect(() => {
     epoch.current++; lock.current = false; consumed.current.clear();
-    const cached = enabled ? (pageCache.get(cacheKey) ?? readDiskPage(cacheKey)) : undefined;
+    const memory = enabled ? pageCache.get(cacheKey) : undefined;
+    const freshMemory = memory && Date.now() - memory.at <= PAGE_CACHE_TTL ? memory : undefined;
+    const cached = enabled ? (freshMemory ?? readDiskPage(cacheKey) ?? undefined) : undefined;
     current.current = (cached?.page as Page<T> | undefined) ?? null;
     setPage(current.current); setError(""); setWarning(""); setBusy(false);
-    if (enabled && (!cached || Date.now() - cached.at > PAGE_CACHE_TTL)) void load();
+    if (enabled && !cached) void load();
     return () => { epoch.current++; lock.current = false; request.cancelAll(); };
   }, [key, request]);
   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };

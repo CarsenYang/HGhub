@@ -3,7 +3,7 @@ import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages
 import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
 import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, releaseMedia, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
-import { prepareAssetUrls, useAssetUrls } from "./MediaCards";
+import { fetchAssetUrls, useAssetUrls } from "./MediaCards";
 import type { MediaDetail, UserProfile } from "./protocol";
 import CloudLibrary from "./CloudLibrary";
 import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
@@ -30,9 +30,9 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
       await Promise.all([...groups].map(async ([pluginId, group]) => {
         for (let start = 0; start < group.assets.length; start += 200) {
           try {
-            const result = await prepareAssetUrls(pluginId, group.assets.slice(start, start + 200));
-            if (!live) { releaseMedia(result.sessionId); return; }
-            sessions.push(result.sessionId);
+            const result = await fetchAssetUrls(pluginId, group.assets.slice(start, start + 200));
+            if (!live) { for (const id of result.sessions) releaseMedia(id); return; }
+            sessions.push(...result.sessions);
             result.urls.forEach((url, index) => { next[group.keys[start + index]] = url; });
           } catch { /* 单个片源失败时保留占位图 */ }
         }
