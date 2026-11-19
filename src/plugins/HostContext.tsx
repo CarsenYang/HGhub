@@ -8,6 +8,13 @@ export interface LocalProgress { pluginId: string; mediaId: string; playlistId?:
 export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string }
 export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean }
 const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true };
+const MATURE_CACHE_KEY = "hpp.maturePluginIds";
+function readMatureIds(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MATURE_CACHE_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : []);
+  } catch { return new Set(); }
+}
 function readPreferences(): Preferences {
   try {
     const raw = JSON.parse(localStorage.getItem("hpp.preferences") || "{}"), p = { ...defaults };
@@ -19,6 +26,7 @@ function readPreferences(): Preferences {
 }
 const Ctx = createContext<{
   plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean;
+  isMaturePlugin: (pluginId: string) => boolean;
   reload: () => Promise<void>; refreshLibrary: () => Promise<void>; prefs: Preferences; setPrefs: (p: Partial<Preferences>) => void;
   put: (pluginId: string, item: MediaItem, changes?: { favorite?: boolean; tracking?: boolean; latestLabel?: string }) => Promise<void>;
   authPrompt: { id: string; message: string } | null; clearAuth: () => void;
@@ -28,6 +36,7 @@ export const useHost = () => useContext(Ctx);
 export const libraryKey = (pluginId: string, mediaId: string) => JSON.stringify([pluginId, mediaId]);
 export function HostProvider({ children }: { children: React.ReactNode }) {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState(""), [ready, setReady] = useState(false);
+  const [matureIds, setMatureIds] = useState<Set<string>>(readMatureIds);
   const [authPrompt, setAuthPrompt] = useState<{ id: string; message: string } | null>(null);
   const [updates, setUpdates] = useState(emptyUpdateState), startup = useRef<Promise<UpdateState> | null>(null), updateBusy = useRef(false);
   const refreshUpdates = useCallback(async () => { setUpdates(await pluginCommand<UpdateState>("updates.state")); }, []);
@@ -56,6 +65,18 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const [prefs, setPreferences] = useState<Preferences>(readPreferences);
   const setPrefs = useCallback((p: Partial<Preferences>) => setPreferences(old => ({ ...old, ...p })), []);
   useEffect(() => { try { localStorage.setItem("hpp.preferences", JSON.stringify(prefs)); } catch { setError("无法保存显示偏好"); } }, [prefs]);
+  useEffect(() => {
+    if (!plugins.length) return;
+    setMatureIds(old => {
+      const next = new Set(old);
+      for (const p of plugins) {
+        if (p.meta.mature) next.add(p.meta.id); else next.delete(p.meta.id);
+      }
+      try { localStorage.setItem(MATURE_CACHE_KEY, JSON.stringify([...next])); } catch { /* 偏好仍可在本次会话生效 */ }
+      return next;
+    });
+  }, [plugins]);
+  const isMaturePlugin = useCallback((pluginId: string) => matureIds.has(pluginId) || !!plugins.find(p => p.meta.id === pluginId)?.meta.mature, [matureIds, plugins]);
   const refreshLibrary = useCallback(async () => { setLibrary(await pluginCommand<LibraryEntry[]>("library.list")); }, []);
   const reload = useCallback(async () => {
     try { setPlugins(await pluginCommand<InstalledPlugin[]>("list")); setError(""); }
@@ -72,5 +93,5 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; }; return index(a.meta.id)-index(b.meta.id);
   }), [plugins, prefs]);
   const put = useCallback(async (pluginId: string, item: MediaItem, changes = {}) => { await pluginCommand("library.put", { pluginId, item, ...changes }); await refreshLibrary(); }, [refreshLibrary]);
-  return <Ctx.Provider value={{ plugins, sources, library, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ plugins, sources, library, isMaturePlugin, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
 }

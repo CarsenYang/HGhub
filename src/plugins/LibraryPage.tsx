@@ -13,7 +13,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
   const [trackingOnly, setTrackingOnly] = useState(false);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   const visible = host.library.filter(e => kind === "history" ? !!e.lastProgress : trackingOnly ? e.tracking : e.favorite)
-    .filter(e => host.prefs.mature || !host.plugins.find(p => p.meta.id === e.pluginId)?.meta.mature)
+    .filter(e => host.prefs.mature || !host.isMaturePlugin(e.pluginId))
     .sort((a, b) => kind === "history" ? (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0) : b.updatedAt - a.updatedAt);
   const checkUpdates = async () => {
     setBusy(true); setError(""); setNotice(""); let count = 0;
@@ -46,7 +46,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     </>}
   </div></div></div>;
 }
-function LibraryCard({entry,open,history,fail}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void}) {
+export function LibraryCard({entry,open,history,fail}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void}) {
   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
   const urls=useAssetUrls(entry.pluginId,plugin&&entry.item.cover?[entry.item.cover]:[]),progress=entry.lastProgress;
   return <article className="hpp-local-entry"><button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{urls[0]?<img src={urls[0]} alt="" loading="lazy"/>:<span>{entry.item.title.slice(0,2)}</span>}<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p><details><summary>管理作品</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
@@ -60,7 +60,7 @@ function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMed
     void request<LibraryEntry[]>("library.sources.get", { pluginId: entry.pluginId, mediaId: entry.mediaId }).then(result => { if (live) setSources(result); }).catch(e => { if (live) setError(pluginError(e)); });
     return () => { live = false; request.cancelAll(); };
   }, [expanded, entry.pluginId, entry.mediaId, request]);
-  return <div><button aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>关联来源</button>{expanded && <><Notice error={error}/>{sources.filter(e => host.prefs.mature || !host.plugins.find(p => p.meta.id === e.pluginId)?.meta.mature).map(source => {
+  return <div><button aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>关联来源</button>{expanded && <><Notice error={error}/>{sources.filter(e => host.prefs.mature || !host.isMaturePlugin(e.pluginId)).map(source => {
     const plugin = host.sources.find(p => p.meta.id === source.pluginId);
     return <p key={libraryKey(source.pluginId, source.mediaId)}><button disabled={!plugin?.methods.includes("media.getDetail")} onClick={() => open(source.pluginId, source.mediaId)}>{source.item.title} · {plugin?.meta.name || source.pluginId}{plugin ? "" : " · 来源不可用"}</button></p>;
   })}{!sources.length && !error && <p className="hpp-muted">尚未关联其他来源</p>}</>}</div>;

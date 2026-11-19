@@ -232,3 +232,24 @@
 .hpp-seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,var(--p-primary) var(--seek-fill,0%),#ffffff40 var(--seek-fill,0%));border-radius:3px}
 .hpp-seek::-webkit-slider-thumb{appearance:none;width:11px;height:11px;margin-top:-4px;border-radius:50%;background:var(--p-primary);box-shadow:0 1px 5px #0005}
 .hpp-seek:focus-visible{outline:2px solid var(--p-primary);outline-offset:3px}
+
+/* 首页：继续观看 + 按片源分组的推荐海报流 */
+.hpp-home-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:calc(var(--sat,0px) + 16px) 24px 10px;flex-shrink:0}
+.hpp-home-heading h1{font-size:26px;font-weight:750;letter-spacing:-.8px}
+.hpp-home-heading p{font-size:11px;color:var(--p-mut);margin-top:4px}
+.hpp-home-tools{display:flex;align-items:center;gap:8px}
+.hpp-home-tools button{padding:8px 12px;font-size:12px;background:var(--p-s2);border:1px solid var(--surface-border)}
+.hpp-home-tools button[aria-label]{padding:8px}
+.hpp-home-page .hpp-content{padding-top:4px}
+.hpp-continue{margin-bottom:24px}
+.hpp-continue-strip{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.hpp-continue-strip::-webkit-scrollbar{display:none}
+.hpp-continue-strip .hpp-local-entry{flex:0 0 148px;width:148px}
+.hpp-continue-strip .hpp-local-entry h3{font-size:12px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hpp-continue-strip .hpp-local-entry p,.hpp-continue-strip .hpp-local-entry details{display:none}
+@media (max-width:640px){
+  .hpp-home-heading{padding:calc(var(--sat,0px) + 14px) 16px 8px}
+  .hpp-home-heading h1{font-size:24px}
+  .hpp-home-page .hpp-content{padding-left:16px;padding-right:16px}
+  .hpp-continue-strip .hpp-local-entry{flex-basis:132px;width:132px}
+}

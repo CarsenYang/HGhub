@@ -3,6 +3,18 @@ import type { Page } from "./protocol";
 import { pluginError, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 
+const PAGE_CACHE_TTL = 5 * 60_000;
+const PAGE_CACHE_LIMIT = 80;
+const pageCache = new Map<string, { page: Page<unknown>; at: number }>();
+function rememberPage<T>(key: string, page: Page<T>) {
+  pageCache.delete(key);
+  pageCache.set(key, { page: page as Page<unknown>, at: Date.now() });
+  if (pageCache.size > PAGE_CACHE_LIMIT) {
+    const oldest = pageCache.keys().next().value;
+    if (oldest) pageCache.delete(oldest);
+  }
+}
+
 /** Append by opaque ID; consumed cursors belong to one query, including under StrictMode. */
 export function usePagedPlugin<T extends { id: string }>({ plugin, method, args = {}, limit = 40, enabled = true }: {
   plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean;
@@ -11,6 +23,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   const current = useRef<Page<T> | null>(null), failed = useRef<string | undefined>(undefined);
   const [page, setPage] = useState<Page<T> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [warning, setWarning] = useState("");
   const key = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit, enabled]);
+  const cacheKey = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit]);
   const load = async (cursor?: string, refresh = false) => {
     if (!enabled || lock.current || cursor !== undefined && consumed.current.has(cursor)) return;
     lock.current = true; const n = epoch.current;
@@ -26,13 +39,16 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       const repeated = result.next !== undefined && result.next !== null && consumed.current.has(result.next);
       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
+      if (cursor === undefined) rememberPage(cacheKey, current.current);
     } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => {
-    epoch.current++; lock.current = false; consumed.current.clear(); current.current = null;
-    setPage(null); setError(""); setWarning(""); setBusy(false);
-    if (enabled) void load();
+    epoch.current++; lock.current = false; consumed.current.clear();
+    const cached = enabled ? pageCache.get(cacheKey) : undefined;
+    current.current = (cached?.page as Page<T> | undefined) ?? null;
+    setPage(current.current); setError(""); setWarning(""); setBusy(false);
+    if (enabled && (!cached || Date.now() - cached.at > PAGE_CACHE_TTL)) void load();
     return () => { epoch.current++; lock.current = false; request.cancelAll(); };
   }, [key, request]);
   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };

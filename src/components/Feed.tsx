@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
-import { isMobile } from "../environment";
+import { isMobile, platform } from "../environment";
 import { fmtTime } from "../format";
 import { useStore } from "../store";
 import { PlaybackWindowActions } from "./DesktopChrome";
@@ -198,9 +198,14 @@ export default function Feed({media, position, active=true, preparing=false, err
     setFs(false);
   }, [setClean, setFs, keepPlayingThroughTransition]);
 
-  /* Keep Activity orientation and immersive system bars in step with playback. */
+  /* Android 用原生 Activity 旋转；iOS 的 WKWebView 不支持 screen.orientation.lock，
+     进入沉浸全屏后提示用户旋转设备，由系统完成横屏。 */
   useEffect(() => {
     if (isDesktop || preview || !active || !fs || !isLandscapeVideo) return;
+    if (platform === "ios") {
+      setHint("请旋转手机以横屏观看");
+      return;
+    }
     let live = true;
     void setMobileOrientation(true).catch(() => { if (live) setHint("无法切换屏幕方向，请重试"); });
     return () => { live = false; void setMobileOrientation(false).catch(() => {}); };
@@ -389,7 +394,9 @@ export default function Feed({media, position, active=true, preparing=false, err
     if (g.mode === "scrub") {
       const total = duration || 0;
       if (!total) return;
-      const target = Math.max(0, Math.min(total - 0.2, g.base + (dx / g.width) * total));
+      /* 一屏最多对应 5 分钟：短视频仍按全长，长视频明显降低横滑灵敏度 */
+      const span = Math.min(total, 300);
+      const target = Math.max(0, Math.min(total - 0.2, g.base + (dx / g.width) * span));
       scrubTarget.current = target;
       setScrub({ pct: (target / total) * 100, target });
     }
@@ -635,6 +642,13 @@ export default function Feed({media, position, active=true, preparing=false, err
                           重新加载
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {/* iOS 无法程序化锁定方向：进入沉浸全屏后提示用户旋转设备 */}
+                  {!isDesktop && fs && platform === "ios" && !vpLandscape && !clean && !controlsLocked && (
+                    <div role="status" aria-live="polite" className="absolute inset-x-0 z-40 flex justify-center pointer-events-none" style={{ top: "calc(var(--sat, 0px) + 100px)" }}>
+                      <span className="hg-chip-strong backdrop-blur-md px-3 h-8 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5">请旋转手机以横屏观看</span>
                     </div>
                   )}
 
