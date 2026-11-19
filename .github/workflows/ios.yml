@@ -84,9 +84,24 @@ jobs:
             echo "没有找到 Info.plist，ios init 可能失败" >&2
             exit 1
           fi
+          rm -rf src-tauri/gen/apple/Externals
 
       - name: 构建并打包 IPA
         run: bash scripts/build-ios-unsigned.sh "$VERSION"
+
+      - name: 检查静态库
+        if: always()
+        run: |
+          {
+            echo "commit: $(git rev-parse HEAD)"
+            grep -n 'host.media.configure' src-tauri/crates/hpp/src/ipc.rs || true
+            for f in src-tauri/gen/apple/Externals/arm64/release/libapp.a src-tauri/target/aarch64-apple-ios/release/libapp.a src-tauri/target/aarch64-apple-ios/release/libhuangguo_client_lib.a build_output/Build/Products/release-iphoneos/libapp.a; do
+              [ -f "$f" ] || continue
+              echo "=== $f"
+              ls -lh "$f"
+              strings "$f" | grep -E 'app_boot|host.media.configure|assets.prepare|media.prepare' | head -5 || true
+            done
+          } > libapp-inspect.txt 2>&1
 
       - name: 上传构建日志
         if: always()
@@ -97,6 +112,7 @@ jobs:
             ios-build-session.log
             xcodebuild.log
             ios-binary-strings.txt
+            libapp-inspect.txt
           if-no-files-found: ignore
           retention-days: 7
 

@@ -48,6 +48,9 @@ if [[ ! -s "$ADDR_FILE" ]]; then
   exit 1
 fi
 
+# Remove any prebuilt/static lib left by ios init or a previous derived build.
+rm -rf src-tauri/gen/apple/Externals
+
 # Tauri generates lowercase debug/release configurations. Using Release
 # silently selected debug in the original workflow.
 XCODE_TOOLCHAIN="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
