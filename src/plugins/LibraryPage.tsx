@@ -3,8 +3,8 @@ import { BrowseFrame, EmptySources, Notice, type OpenMedia } from "./BrowsePages
 import { useHost, libraryKey, type LibraryEntry } from "./HostContext";
 import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, releaseMedia, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
-import { useAssetUrls } from "./MediaCards";
-import type { UserProfile } from "./protocol";
+import { prepareAssetUrls, useAssetUrls } from "./MediaCards";
+import type { MediaDetail, UserProfile } from "./protocol";
 import CloudLibrary from "./CloudLibrary";
 import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
 
@@ -30,7 +30,7 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
       await Promise.all([...groups].map(async ([pluginId, group]) => {
         for (let start = 0; start < group.assets.length; start += 200) {
           try {
-            const result = await pluginCommand<{ sessionId: string; urls: string[] }>("assets.prepare", { id: pluginId, assets: group.assets.slice(start, start + 200) });
+            const result = await prepareAssetUrls(pluginId, group.assets.slice(start, start + 200));
             if (!live) { releaseMedia(result.sessionId); return; }
             sessions.push(result.sessionId);
             result.urls.forEach((url, index) => { next[group.keys[start + index]] = url; });
@@ -52,6 +52,32 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     .filter(e => host.isLibraryEntryVisible(e.pluginId))
     .sort((a, b) => kind === "history" ? (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0) : b.updatedAt - a.updatedAt);
   const covers = useLibraryCovers(visible);
+  /* 旧片库条目可能没有保存 cover；进入历史时按详情接口补一次并写回片库。 */
+  const backfilled = useRef(new Set<string>());
+  useEffect(() => {
+    if (kind !== "history") return;
+    const missing = visible.filter(e => !e.item.cover && !e.item.backdrop).slice(0, 12);
+    if (!missing.length) return;
+    let live = true;
+    void (async () => {
+      let changed = false;
+      for (const entry of missing) {
+        const key = libraryKey(entry.pluginId, entry.mediaId);
+        if (backfilled.current.has(key)) continue;
+        backfilled.current.add(key);
+        try {
+          const detail = await request<MediaDetail>("call", { id: entry.pluginId, method: "media.getDetail", args: { id: entry.mediaId } });
+          if (!live) return;
+          if (detail.cover || detail.backdrop) {
+            await pluginCommand("library.put", { pluginId: entry.pluginId, item: { ...entry.item, ...detail } });
+            changed = true;
+          }
+        } catch { /* 单个条目失败不影响其他历史记录 */ }
+      }
+      if (live && changed) await host.refreshLibrary().catch(() => {});
+    })();
+    return () => { live = false; };
+  }, [kind, visible, request, host]);
   const checkUpdates = async () => {
     setBusy(true); setError(""); setNotice(""); let count = 0;
     try {

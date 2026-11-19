@@ -73,6 +73,48 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/* 分类页会同时挂载很多行；限制并发批次，避免一下子占满 64 个媒体会话。 */
+const MAX_ASSET_BATCHES = 3;
+let activeAssetBatches = 0;
+const assetWaiters: (() => void)[] = [];
+async function withAssetSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeAssetBatches >= MAX_ASSET_BATCHES) await new Promise<void>(resolve => assetWaiters.push(resolve));
+  activeAssetBatches++;
+  try { return await task(); }
+  finally { activeAssetBatches--; assetWaiters.shift()?.(); }
+}
+async function requestAssetBatch(pluginId: string, assets: ImageRef[]): Promise<{ sessionId: string; urls: string[] }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await pluginCommand<{ sessionId: string; urls: string[] }>("assets.prepare", { id: pluginId, assets });
+    } catch (error) {
+      if (attempt < 2 && (error as { code?: string }).code === "RATE_LIMITED") {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+export async function prepareAssetUrls(pluginId: string, assets: ImageRef[]): Promise<{ sessionId: string; urls: string[] }> {
+  return withAssetSlot(() => requestAssetBatch(pluginId, assets));
+}
+async function loadAssetBatch(pluginId: string, assets: ImageRef[]): Promise<{ urls: string[]; sessionId: string | null }> {
+  return withAssetSlot(async () => {
+    const result = await requestAssetBatch(pluginId, assets);
+    let allData = true;
+    const urls = await Promise.all(result.urls.map(async url => {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("fetch failed");
+        return await blobToDataUrl(await response.blob());
+      } catch { allData = false; return url; }
+    }));
+    if (allData) releaseMedia(result.sessionId);
+    return { urls, sessionId: allData ? null : result.sessionId };
+  });
+}
+
 export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
   const encoded=JSON.stringify(assets);
   const key=`${pluginId}|${encoded}`;
@@ -91,22 +133,18 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
       if(disposed)return;
       if(persisted){assetMemory.set(key,{urls:persisted,at:Date.now()});setUrls(persisted);return;}
       const result:string[]=[];
-      for(let start=0;start<assets.length;start+=200){
-        const r=await pluginCommand<{sessionId:string;urls:string[]}>("assets.prepare",{id:pluginId,assets:assets.slice(start,start+200)});
-        if(disposed){releaseMedia(r.sessionId);return;}sessions.push(r.sessionId);result.push(...r.urls);
-      }
-      if(!disposed)setUrls(result);
       let allData=true;
-      const dataUrls=await Promise.all(result.map(async url=>{
-        try{const response=await fetch(url);if(!response.ok)throw new Error("fetch failed");return await blobToDataUrl(await response.blob());}
-        catch{allData=false;return url;}
-      }));
+      for(let start=0;start<assets.length;start+=200){
+        const batch=await loadAssetBatch(pluginId,assets.slice(start,start+200));
+        if(disposed){if(batch.sessionId)releaseMedia(batch.sessionId);return;}
+        if(batch.sessionId){sessions.push(batch.sessionId);allData=false;}
+        result.push(...batch.urls);
+        if(!disposed)setUrls([...result]);
+      }
       if(disposed)return;
-      setUrls(dataUrls);
       if(allData){
-        for(const id of sessions)releaseMedia(id);sessions.length=0;
-        assetMemory.set(key,{urls:dataUrls,at:Date.now()});
-        void writeAssetCache(key,dataUrls);
+        assetMemory.set(key,{urls:result,at:Date.now()});
+        void writeAssetCache(key,result);
       }
     })().catch(()=>{for(const id of sessions)releaseMedia(id);});
     return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
