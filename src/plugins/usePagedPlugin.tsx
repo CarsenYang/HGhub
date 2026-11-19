@@ -5,7 +5,28 @@ import { usePluginRequests } from "./usePluginRequests";
 
 const PAGE_CACHE_TTL = 5 * 60_000;
 const PAGE_CACHE_LIMIT = 80;
+const PAGE_DISK_KEY = "hpp.pageCache";
+const PAGE_DISK_TTL = 12 * 60 * 60_000;
+const PAGE_DISK_LIMIT = 60;
 const pageCache = new Map<string, { page: Page<unknown>; at: number }>();
+type DiskPage = { page: Page<unknown>; at: number };
+function readDiskPage(key: string): DiskPage | null {
+  try {
+    const entries = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, DiskPage>;
+    const entry = entries[key];
+    if (!entry || typeof entry.at !== "number" || Date.now() - entry.at > PAGE_DISK_TTL) return null;
+    if (!entry.page || !Array.isArray(entry.page.items)) return null;
+    return entry;
+  } catch { return null; }
+}
+function writeDiskPage(key: string, page: Page<unknown>) {
+  try {
+    const entries = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, DiskPage>;
+    entries[key] = { page, at: Date.now() };
+    const kept = Object.entries(entries).sort((a, b) => b[1].at - a[1].at).slice(0, PAGE_DISK_LIMIT);
+    localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch { /* best-effort cache */ }
+}
 function rememberPage<T>(key: string, page: Page<T>) {
   pageCache.delete(key);
   pageCache.set(key, { page: page as Page<unknown>, at: Date.now() });
@@ -39,13 +60,13 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       const repeated = result.next !== undefined && result.next !== null && consumed.current.has(result.next);
       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
-      if (cursor === undefined) rememberPage(cacheKey, current.current);
+      if (cursor === undefined) { rememberPage(cacheKey, current.current); writeDiskPage(cacheKey, current.current); }
     } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => {
     epoch.current++; lock.current = false; consumed.current.clear();
-    const cached = enabled ? pageCache.get(cacheKey) : undefined;
+    const cached = enabled ? (pageCache.get(cacheKey) ?? readDiskPage(cacheKey)) : undefined;
     current.current = (cached?.page as Page<T> | undefined) ?? null;
     setPage(current.current); setError(""); setWarning(""); setBusy(false);
     if (enabled && (!cached || Date.now() - cached.at > PAGE_CACHE_TTL)) void load();

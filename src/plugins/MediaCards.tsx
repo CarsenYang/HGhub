@@ -3,18 +3,111 @@ import { useEffect, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
 import { pluginCommand, releaseMedia } from "./client";
 
+const ASSET_CACHE_TTL = 7 * 24 * 60 * 60_000;
+const ASSET_CACHE_MAX = 200;
+const assetMemory = new Map<string, { urls: string[]; at: number }>();
+const ASSET_DB = "hpp-asset-cache", ASSET_STORE = "images";
+let assetDb: Promise<IDBDatabase | null> | null = null;
+
+function openAssetDb(): Promise<IDBDatabase | null> {
+  if (assetDb) return assetDb;
+  assetDb = new Promise(resolve => {
+    try {
+      if (typeof indexedDB === "undefined") return resolve(null);
+      const request = indexedDB.open(ASSET_DB, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(ASSET_STORE)) {
+          const store = db.createObjectStore(ASSET_STORE, { keyPath: "key" });
+          store.createIndex("at", "at");
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return assetDb;
+}
+async function readAssetCache(key: string): Promise<string[] | null> {
+  const db = await openAssetDb(); if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      const request = db.transaction(ASSET_STORE, "readonly").objectStore(ASSET_STORE).get(key);
+      request.onsuccess = () => {
+        const value = request.result as { urls?: unknown; at?: unknown } | undefined;
+        if (!value || !Array.isArray(value.urls) || typeof value.at !== "number" || Date.now() - value.at > ASSET_CACHE_TTL) return resolve(null);
+        if (!value.urls.every(url => typeof url === "string")) return resolve(null);
+        resolve(value.urls as string[]);
+      };
+      request.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+async function writeAssetCache(key: string, urls: string[]) {
+  if (!urls.length || !urls.every(url => url.startsWith("data:"))) return;
+  const db = await openAssetDb(); if (!db) return;
+  await new Promise<void>(resolve => {
+    try {
+      const tx = db.transaction(ASSET_STORE, "readwrite");
+      tx.objectStore(ASSET_STORE).put({ key, urls, at: Date.now() });
+      tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve();
+    } catch { resolve(); }
+  });
+  // Keep the cache bounded; delete oldest entries first.
+  try {
+    const tx = db.transaction(ASSET_STORE, "readwrite"), store = tx.objectStore(ASSET_STORE), count = store.count();
+    count.onsuccess = () => {
+      let excess = count.result - ASSET_CACHE_MAX;
+      if (excess <= 0) return;
+      const cursor = store.index("at").openCursor();
+      cursor.onsuccess = () => { const entry = cursor.result; if (!entry || excess <= 0) return; entry.delete(); excess--; entry.continue(); };
+    };
+  } catch { /* cache pruning is best-effort */ }
+}
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
-  const [urls,setUrls]=useState<string[]>([]);
   const encoded=JSON.stringify(assets);
+  const key=`${pluginId}|${encoded}`;
+  const [urls,setUrls]=useState<string[]>(() => {
+    const cached=assetMemory.get(key);
+    return cached && Date.now()-cached.at<ASSET_CACHE_TTL ? cached.urls : [];
+  });
   useEffect(()=>{
-    let disposed=false;const sessions:string[]=[];setUrls([]);
-    if(assets.length) void (async()=>{
+    let disposed=false;const sessions:string[]=[];
+    const memory=assetMemory.get(key);
+    if(memory && Date.now()-memory.at<ASSET_CACHE_TTL){setUrls(memory.urls);return;}
+    setUrls([]);
+    if(!assets.length)return;
+    void (async()=>{
+      const persisted=await readAssetCache(key);
+      if(disposed)return;
+      if(persisted){assetMemory.set(key,{urls:persisted,at:Date.now()});setUrls(persisted);return;}
       const result:string[]=[];
       for(let start=0;start<assets.length;start+=200){
         const r=await pluginCommand<{sessionId:string;urls:string[]}>("assets.prepare",{id:pluginId,assets:assets.slice(start,start+200)});
         if(disposed){releaseMedia(r.sessionId);return;}sessions.push(r.sessionId);result.push(...r.urls);
       }
       if(!disposed)setUrls(result);
+      let allData=true;
+      const dataUrls=await Promise.all(result.map(async url=>{
+        try{const response=await fetch(url);if(!response.ok)throw new Error("fetch failed");return await blobToDataUrl(await response.blob());}
+        catch{allData=false;return url;}
+      }));
+      if(disposed)return;
+      setUrls(dataUrls);
+      if(allData){
+        for(const id of sessions)releaseMedia(id);sessions.length=0;
+        assetMemory.set(key,{urls:dataUrls,at:Date.now()});
+        void writeAssetCache(key,dataUrls);
+      }
     })().catch(()=>{for(const id of sessions)releaseMedia(id);});
     return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
   },[pluginId,encoded]);return urls;
