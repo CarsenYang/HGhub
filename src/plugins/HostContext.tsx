@@ -27,6 +27,7 @@ function readPreferences(): Preferences {
 const Ctx = createContext<{
   plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean;
   isMaturePlugin: (pluginId: string) => boolean;
+  isLibraryEntryVisible: (pluginId: string) => boolean;
   reload: () => Promise<void>; refreshLibrary: () => Promise<void>; prefs: Preferences; setPrefs: (p: Partial<Preferences>) => void;
   put: (pluginId: string, item: MediaItem, changes?: { favorite?: boolean; tracking?: boolean; latestLabel?: string }) => Promise<void>;
   authPrompt: { id: string; message: string } | null; clearAuth: () => void;
@@ -77,6 +78,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     });
   }, [plugins]);
   const isMaturePlugin = useCallback((pluginId: string) => matureIds.has(pluginId) || !!plugins.find(p => p.meta.id === pluginId)?.meta.mature, [matureIds, plugins]);
+  const isLibraryEntryVisible = useCallback((pluginId: string) => prefs.mature || (plugins.some(p => p.meta.id === pluginId) && !isMaturePlugin(pluginId)), [prefs.mature, plugins, isMaturePlugin]);
   const refreshLibrary = useCallback(async () => { setLibrary(await pluginCommand<LibraryEntry[]>("library.list")); }, []);
   const reload = useCallback(async () => {
     try { setPlugins(await pluginCommand<InstalledPlugin[]>("list")); setError(""); }
@@ -93,5 +95,5 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; }; return index(a.meta.id)-index(b.meta.id);
   }), [plugins, prefs]);
   const put = useCallback(async (pluginId: string, item: MediaItem, changes = {}) => { await pluginCommand("library.put", { pluginId, item, ...changes }); await refreshLibrary(); }, [refreshLibrary]);
-  return <Ctx.Provider value={{ plugins, sources, library, isMaturePlugin, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ plugins, sources, library, isMaturePlugin, isLibraryEntryVisible, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
 }

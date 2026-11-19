@@ -14,7 +14,7 @@ import { IGrid, IRefresh } from "../icons";
 /** 首页：继续观看 + 按片源分组的推荐海报流。 */
 export default function HomePage({ open, manage }: { open: OpenMedia; manage: (id?: string) => void }) {
   const app = useStore(), host = useHost();
-  const [picker, setPicker] = useState(false), [refresh, setRefresh] = useState(0), [error, setError] = useState("");
+  const [picker, setPicker] = useState(false), [refresh, setRefresh] = useState(0), [refreshing, setRefreshing] = useState(false), [error, setError] = useState("");
   const available = playbackSources(host.sources);
   const chosen = useMemo(() => {
     const selected = host.prefs.homeMode === "all"
@@ -28,20 +28,22 @@ export default function HomePage({ open, manage }: { open: OpenMedia; manage: (i
   const continueWatching = host.library
     .filter(e => !!e.lastProgress)
     .filter(e => host.sources.some(p => p.meta.id === e.pluginId))
-    .filter(e => host.prefs.mature || !host.isMaturePlugin(e.pluginId))
+    .filter(e => host.isLibraryEntryVisible(e.pluginId))
     .sort((a, b) => (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0))
     .slice(0, 8);
   const noPlaybackSources = host.ready && host.plugins.length > 0 && !available.length;
   const refreshAll = () => {
-    setError("");
+    if (refreshing) return;
+    setRefreshing(true); setError("");
     setRefresh(n => n + 1);
-    void host.refreshLibrary().catch(e => setError(pluginError(e)));
+    void host.refreshLibrary().catch(e => setError(pluginError(e))).finally(() => { window.setTimeout(() => setRefreshing(false), 1200); });
   };
   return <div className="hpp-page hpp-home-page">
     <header className="hpp-home-heading">
       <div><h1>首页</h1><p>{chosen.length ? `${chosen.length} 个片源` : "继续观看与推荐"}</p></div>
       <div className="hpp-home-tools">
-        <button onClick={refreshAll} aria-label="刷新首页"><IRefresh size={17}/></button>
+        <button onClick={refreshAll} disabled={refreshing} aria-label={refreshing ? "正在刷新首页" : "刷新首页"} className={refreshing ? "is-refreshing" : undefined}><IRefresh size={17}/></button>
+        {refreshing && <span className="hpp-refresh-status" role="status">正在刷新…</span>}
         <button onClick={() => setPicker(true)} aria-haspopup="dialog"><IGrid size={16}/><span>片源</span></button>
       </div>
     </header>

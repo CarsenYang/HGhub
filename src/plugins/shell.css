@@ -253,3 +253,6 @@
   .hpp-home-page .hpp-content{padding-left:16px;padding-right:16px}
   .hpp-continue-strip .hpp-local-entry{flex-basis:132px;width:132px}
 }
+.hpp-home-tools button.is-refreshing svg{animation:hpp-spin 1s linear infinite}
+.hpp-refresh-status{font-size:11px;color:var(--p-mut)}
+@keyframes hpp-spin{to{transform:rotate(360deg)}}

@@ -102,7 +102,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const save = async () => {
     const c = current.current, d = detailRef.current, seconds = position.current;
     if (!c || !d) return;
-    await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
+    /* 详情接口不一定回传封面：保留列表项或已有片库条目里的封面，否则历史记录没有海报 */
+    const item = {
+      ...(entry?.item || {}),
+      ...(entryItem || {}),
+      ...d,
+      cover: d.cover || entryItem?.cover || entry?.item.cover,
+      backdrop: d.backdrop || entryItem?.backdrop || entry?.item.backdrop,
+    };
+    await pluginCommand("library.put", { pluginId: plugin.meta.id, item });
     await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });
     await latestHost.current.refreshLibrary();
   };

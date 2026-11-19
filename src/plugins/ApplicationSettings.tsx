@@ -17,7 +17,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const app = useStore(), host = useHost(), [error, setError] = useState("");
   const [picker, setPicker] = useState(false);
   const available = playbackSources(host.sources), selected = available.filter(p => host.prefs.homeIds.includes(p.meta.id));
-  const visibleLibrary = host.library.filter(e => host.prefs.mature || !host.isMaturePlugin(e.pluginId));
+  const visibleLibrary = host.library.filter(e => host.isLibraryEntryVisible(e.pluginId));
   const request = usePluginRequests(), [resolverPrefs, setResolverPrefs] = useState<Record<string, string>>({}), [clearing, setClearing] = useState(false);
   useEffect(() => { let live = true; void request<Record<string, string>>("resolver.preferences.get").then(p => { if (live) setResolverPrefs(p); }).catch(e => { if (live) setError(pluginError(e)); }); return () => { live = false; }; }, [request]);
   const clearResolver = async (site?: string) => {

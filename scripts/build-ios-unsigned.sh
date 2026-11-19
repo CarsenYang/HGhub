@@ -57,6 +57,13 @@ if grep -F 'localhost:1420' "$ROOT/ios-binary-strings.txt"; then
   echo 'Refusing to package a development build' >&2
   exit 1
 fi
+# Guard against a stale Rust cache linking an old host while shipping new web assets.
+for command in app_boot 'host.media.configure' 'assets.prepare'; do
+  if ! grep -F "$command" "$ROOT/ios-binary-strings.txt" >/dev/null; then
+    echo "Refusing to package: host command '$command' is missing from the binary" >&2
+    exit 1
+  fi
+done
 
 PACKAGE_DIR=$(mktemp -d)
 mkdir -p "$PACKAGE_DIR/Payload"
