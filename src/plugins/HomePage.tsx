@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { libraryKey, useHost } from "./HostContext";
 import { EmptySources, HomeSource, Notice, type OpenMedia } from "./BrowsePages";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
-import { LibraryCard } from "./LibraryPage";
+import { LibraryCard, useLibraryCovers } from "./LibraryPage";
 import MediaCards from "./MediaCards";
 import { PageLoadMore, usePagedPlugin } from "./usePagedPlugin";
 import { usePluginRequests } from "./usePluginRequests";
@@ -31,6 +31,7 @@ export default function HomePage({ open, manage }: { open: OpenMedia; manage: (i
     .filter(e => host.isLibraryEntryVisible(e.pluginId))
     .sort((a, b) => (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0))
     .slice(0, 8);
+  const covers = useLibraryCovers(continueWatching);
   const noPlaybackSources = host.ready && host.plugins.length > 0 && !available.length;
   const refreshAll = () => {
     if (refreshing) return;
@@ -57,7 +58,7 @@ export default function HomePage({ open, manage }: { open: OpenMedia; manage: (i
         ) : <>
           {!!continueWatching.length && <section className="hpp-continue" aria-label="继续观看">
             <div className="hpp-section-title"><h2>继续观看</h2></div>
-            <div className="hpp-continue-strip">{continueWatching.map(entry => <LibraryCard key={libraryKey(entry.pluginId, entry.mediaId)} entry={entry} open={open} history fail={setError}/>)}</div>
+            <div className="hpp-continue-strip">{continueWatching.map(entry => <LibraryCard key={libraryKey(entry.pluginId, entry.mediaId)} entry={entry} open={open} history fail={setError} cover={covers[libraryKey(entry.pluginId, entry.mediaId)]}/>)}</div>
           </section>}
           {!chosen.length
             ? <div className="hpp-empty"><h2>还没有选择首页片源</h2><p>选择一个片源，首页会展示它的推荐内容。</p><button onClick={() => setPicker(true)}>选择片源</button></div>
