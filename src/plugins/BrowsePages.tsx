@@ -21,9 +21,14 @@ function readCategoryTrees(): [string, { revision: string; tree: Category[] }][]
   } catch { return []; }
 }
 const categoryTrees = new Map<string, { revision: string; tree: Category[] }>(readCategoryTrees());
-function rememberCategoryTree(pluginId: string, revision: string, tree: Category[]) {
+export function rememberCategoryTree(pluginId: string, revision: string, tree: Category[]) {
   categoryTrees.set(pluginId, { revision, tree });
   try { localStorage.setItem(CATEGORY_TREE_CACHE, JSON.stringify(Object.fromEntries(categoryTrees))); } catch { /* 内存缓存仍可用 */ }
+}
+
+export function cachedCategoryTree(pluginId: string, revision: string): Category[] | null {
+  const entry = categoryTrees.get(pluginId);
+  return entry?.revision === revision ? entry.tree : null;
 }
 
 export type OpenMedia = (pluginId:string,mediaId:string)=>void;

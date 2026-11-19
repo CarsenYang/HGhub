@@ -8,7 +8,7 @@ const PAGE_CACHE_TTL = 5 * 60_000;
 const PAGE_CACHE_LIMIT = 80;
 const PAGE_DISK_KEY = "hpp.pageCache";
 const PAGE_DISK_TTL = 7 * 24 * 60 * 60_000;
-const PAGE_DISK_LIMIT = 60;
+const PAGE_DISK_LIMIT = 300;
 const pageCache = new Map<string, { page: Page<unknown>; at: number }>();
 type DiskPage = { page: Page<unknown>; at: number };
 function readDiskPage(key: string): DiskPage | null {
@@ -37,6 +37,12 @@ function rememberPage<T>(key: string, page: Page<T>) {
   }
 }
 
+export function seedPageCache<T extends { id: string }>(plugin: InstalledPlugin, method: string, args: Record<string, unknown>, limit: number, page: Page<T>) {
+  const cacheKey = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit]);
+  rememberPage(cacheKey, page);
+  writeDiskPage(cacheKey, page);
+}
+
 /** Append by opaque ID; consumed cursors belong to one query, including under StrictMode. */
 export function usePagedPlugin<T extends { id: string }>({ plugin, method, args = {}, limit = 40, enabled = true }: {
   plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean;
@@ -46,10 +52,11 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   const [page, setPage] = useState<Page<T> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [warning, setWarning] = useState("");
   const key = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit, enabled]);
   const cacheKey = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit]);
-  const load = async (cursor?: string, refresh = false) => {
+  const load = async (cursor?: string, refresh = false, silent = false) => {
     if (!enabled || lock.current || cursor !== undefined && consumed.current.has(cursor)) return;
     lock.current = true; const n = epoch.current;
-    failed.current = cursor; setBusy(true); setError(""); setWarning("");
+    failed.current = cursor;
+    if (!silent) { setBusy(true); setError(""); setWarning(""); }
     try {
       const result = ['catalog.list', 'home.getSections', 'home.listSection'].includes(method)
         ? await request.read<Page<T>>(plugin, method, { ...args, cursor, limit }, refresh)
@@ -64,8 +71,8 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       if (cursor === undefined) { rememberPage(cacheKey, current.current); writeDiskPage(cacheKey, current.current); }
       const mediaItems = items.filter(item => typeof (item as unknown as MediaItem).title === "string" && !Object.prototype.hasOwnProperty.call(item, "items"));
       if (mediaItems.length) rememberMediaItems(plugin.meta.id, mediaItems as unknown as MediaItem[]);
-    } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
-    finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
+    } catch (e) { if (!silent && n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
+    finally { if (n === epoch.current) { lock.current = false; if (!silent) setBusy(false); } }
   };
   useEffect(() => {
     epoch.current++; lock.current = false; consumed.current.clear();
@@ -75,6 +82,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
     current.current = (cached?.page as Page<T> | undefined) ?? null;
     setPage(current.current); setError(""); setWarning(""); setBusy(false);
     if (enabled && !cached) void load();
+    else if (enabled && cached && Date.now() - cached.at > 5 * 60_000) void load(undefined, true, true);
     return () => { epoch.current++; lock.current = false; request.cancelAll(); };
   }, [key, request]);
   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };

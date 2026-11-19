@@ -5,7 +5,7 @@ import { rememberMediaItems } from "./mediaMetadataCache";
 import { pluginCommand, releaseMedia } from "./client";
 
 const ASSET_CACHE_TTL = 7 * 24 * 60 * 60_000;
-const ASSET_CACHE_MAX = 200;
+const ASSET_CACHE_MAX = 1000;
 const assetMemory = new Map<string, { urls: string[]; at: number }>();
 const ASSET_DB = "hpp-asset-cache", ASSET_STORE = "images";
 let assetDb: Promise<IDBDatabase | null> | null = null;

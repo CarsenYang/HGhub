@@ -118,7 +118,8 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
 }
 export function LibraryCard({entry,open,history,fail,cover}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;cover?:string}) {
   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
-  const asset=entry.item.cover||entry.item.backdrop,urls=useAssetUrls(entry.pluginId,!cover&&plugin&&asset?[asset]:[]),image=cover||urls[0],progress=entry.lastProgress;
+  const cached=readMediaItem(entry.pluginId,entry.mediaId);
+  const asset=entry.item.cover||entry.item.backdrop||cached?.cover||cached?.backdrop,urls=useAssetUrls(entry.pluginId,!cover&&plugin&&asset?[asset]:[]),image=cover||urls[0],progress=entry.lastProgress;
   return <article className="hpp-local-entry"><button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{image?<img src={image} alt="" loading="lazy"/>:<span>{entry.item.title.slice(0,2)}</span>}<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p><details><summary>管理作品</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
 }
 function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {

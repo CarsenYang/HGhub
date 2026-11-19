@@ -2,7 +2,7 @@ import type { MediaItem } from "./protocol";
 
 const STORAGE_KEY = "hpp.mediaMetadata";
 const TTL = 7 * 24 * 60 * 60_000;
-const LIMIT = 1200;
+const LIMIT = 5000;
 type Entry = { item: MediaItem; at: number };
 
 function readStore(): Record<string, Entry> {

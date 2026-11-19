@@ -13,6 +13,7 @@ import { BrowseFrame, Notice, categoryTreeStats, clearCategoryTree } from "./Bro
 import { assetCacheStats, clearAssetCache } from "./MediaCards";
 import { clearMediaMetadata, mediaMetadataStats } from "./mediaMetadataCache";
 import { clearPageCache, pageCacheStats } from "./usePagedPlugin";
+import { pausePrecache, resumePrecache, startPrecache, usePrecacheState } from "./cacheEngine";
 import { pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import type { UpdatePolicy } from "./updateClient";
@@ -24,6 +25,8 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [cache, setCache] = useState<{ images: number; bytes: number; metadata: number; pages: number; trees: number } | null>(null);
   const [sourceCache, setSourceCache] = useState<Record<string, { images: number; bytes: number; metadata: number; pages: number }>>({});
   const [cacheBusy, setCacheBusy] = useState(false);
+  const precache = usePrecacheState();
+  const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
   const loadCache = async () => {
     const [images, metadata, pages, trees] = await Promise.all([assetCacheStats(), Promise.resolve(mediaMetadataStats()), Promise.resolve(pageCacheStats()), Promise.resolve(categoryTreeStats())]);
     setCache({ images: images.count, bytes: images.bytes, metadata: metadata.count, pages: pages.count, trees: trees.count });
@@ -81,6 +84,15 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
           {!Object.keys(resolverPrefs).length&&<p>暂无记住的站点。</p>}<button className="mt-3 text-primary" disabled={clearing||!Object.keys(resolverPrefs).length} onClick={()=>void clearResolver()}>清空解析器偏好</button>
         </div></details>
       </Section>
+      <Section title="预缓存">
+        <Setting icon={<IRefresh size={16}/>} title="影片元数据与海报" description={precache.running ? `${precache.done}/${precache.total || "?"} · ${precache.current}${precache.errors ? ` · ${precache.errors} 个失败` : ""}` : precache.current}>
+          <button disabled={cacheBusy} onClick={() => precache.running ? (precache.paused ? resumePrecache() : pausePrecache()) : startPrecache(host.sources, { shouldPause: () => watchingRef.current })}>
+            {precache.running ? precache.paused ? "继续" : "暂停" : "开始预缓存"}
+          </button>
+        </Setting>
+        {precache.running && <progress max={Math.max(1, precache.total)} value={precache.done} style={{ width: "100%" }} />}
+      </Section>
+
       <Section title="缓存与元数据">
         <Setting icon={<IRefresh size={16}/>} title="本地缓存" description={cache ? `海报 ${cache.images} 张 · ${(cache.bytes/1024/1024).toFixed(1)} MB · 元数据 ${cache.metadata} 条 · 列表 ${cache.pages} 页 · 分类树 ${cache.trees} 个` : "正在统计…"}>
           <button disabled={cacheBusy} onClick={() => void loadCache()}>刷新统计</button>
