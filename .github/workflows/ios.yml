@@ -50,10 +50,15 @@ jobs:
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-          key: ios-build-v2
+      # 不恢复 Rust target 缓存：旧静态库会以旧 ipc/命令集合被链接进 Xcode 产物。
+      - name: 清理旧构建目录
+        run: rm -rf src-tauri/target src-tauri/gen build_output
+
+      - name: 校验构建源码
+        run: |
+          grep -F 'host.media.configure' src-tauri/crates/hpp/src/ipc.rs
+          grep -F 'assets.prepare' src-tauri/crates/hpp/src/ipc.rs
+          grep -F 'app_boot' src-tauri/src/commands.rs
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
