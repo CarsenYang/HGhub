@@ -295,6 +295,9 @@ jobs:
         env:
           APPLE_DEVELOPMENT_TEAM: "ABCDE12345"
 
+      - name: 修补 iOS WebView 初始布局
+        run: python3 scripts/patch-ios-webview.py
+
       - name: 构建 iOS 应用与打包 IPA
         shell: bash
         env:

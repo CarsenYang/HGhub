@@ -88,6 +88,9 @@ jobs:
           fi
           rm -rf src-tauri/gen/apple/Externals
 
+      - name: 修补 iOS WebView 初始布局
+        run: python3 scripts/patch-ios-webview.py
+
       - name: 构建并打包 IPA
         run: bash scripts/build-ios-unsigned.sh "$VERSION"
 
