@@ -10,11 +10,27 @@ rm -f "$ADDR_FILE"
 
 # Tauri 2.10.1 has no ios --no-sign flag. Keep its release options server
 # alive for the generated Xcode 'Build Rust Code' phase instead.
-pnpm tauri ios build --open --ci --features custom-protocol >"$LOG" 2>&1 &
+# Opening Xcode on a headless runner is unnecessary and can contend with the
+# xcodebuild below; a no-op `open` keeps the options server alive without the GUI.
+CI_BIN="$ROOT/.ci-bin"
+mkdir -p "$CI_BIN"
+printf '#!/bin/sh\nexit 0\n' > "$CI_BIN/open"
+chmod +x "$CI_BIN/open"
+PATH="$CI_BIN:$PATH" pnpm tauri ios build --open --ci --features custom-protocol >"$LOG" 2>&1 &
 SESSION_PID=$!
 cleanup() {
+  status=$?
   kill "$SESSION_PID" 2>/dev/null || true
-  cat "$LOG"
+  if [[ "$status" -ne 0 ]]; then
+    echo '=== Tauri build session log ==='
+    cat "$LOG" || true
+    if [[ -f "$ROOT/xcodebuild.log" ]]; then
+      echo '=== xcodebuild log tail ==='
+      tail -120 "$ROOT/xcodebuild.log" || true
+    fi
+  fi
+  trap - EXIT
+  exit "$status"
 }
 trap cleanup EXIT
 for ((attempt = 0; attempt < 180; attempt++)); do
@@ -36,6 +52,7 @@ fi
 # silently selected debug in the original workflow.
 XCODE_TOOLCHAIN="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
 test -d "$XCODE_TOOLCHAIN/usr/lib/swift/iphoneos"
+echo '=== xcodebuild start ==='
 xcodebuild build \
   -toolchain com.apple.dt.toolchain.XcodeDefault \
   -project src-tauri/gen/apple/huangguo-client.xcodeproj \
@@ -45,7 +62,8 @@ xcodebuild build \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$ROOT/build_output" \
   TOOLCHAIN_DIR="$XCODE_TOOLCHAIN" \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee "$ROOT/xcodebuild.log"
+echo '=== xcodebuild finished ==='
 
 APP="$ROOT/build_output/Build/Products/release-iphoneos/HGhub.app"
 EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
