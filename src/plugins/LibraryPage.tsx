@@ -5,6 +5,7 @@ import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, r
 import { usePluginRequests } from "./usePluginRequests";
 import { fetchAssetUrls, useAssetUrls } from "./MediaCards";
 import type { MediaDetail, UserProfile } from "./protocol";
+import { readMediaItem } from "./mediaMetadataCache";
 import CloudLibrary from "./CloudLibrary";
 import { ICpu, IChevR, ISettings, IStar, IHist, IUser } from "../icons";
 
@@ -66,6 +67,12 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
         if (backfilled.current.has(key)) continue;
         backfilled.current.add(key);
         try {
+          const cached = readMediaItem(entry.pluginId, entry.mediaId);
+          if (cached && (cached.cover || cached.backdrop)) {
+            await pluginCommand("library.put", { pluginId: entry.pluginId, item: { ...entry.item, ...cached } });
+            changed = true;
+            continue;
+          }
           const detail = await request<MediaDetail>("call", { id: entry.pluginId, method: "media.getDetail", args: { id: entry.mediaId } });
           if (!live) return;
           if (detail.cover || detail.backdrop) {

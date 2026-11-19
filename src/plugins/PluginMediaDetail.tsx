@@ -9,6 +9,7 @@ import PluginPlayer from "./PluginPlayer";
 import type { FeedPresentation } from "../components/Feed";
 import { useAssetUrls } from "./MediaCards";
 import type { Episode, MediaDetail, MediaItem, Page } from "./protocol";
+import { readMediaItem } from "./mediaMetadataCache";
 import { Notice } from "./BrowsePages";
 import CommentsPanel from "./CommentsPanel";
 import MediaInteractions from "./MediaInteractions";
@@ -103,12 +104,14 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     const c = current.current, d = detailRef.current, seconds = position.current;
     if (!c || !d) return;
     /* 详情接口不一定回传封面：保留列表项或已有片库条目里的封面，否则历史记录没有海报 */
+    const cached = readMediaItem(plugin.meta.id, mediaId);
     const item = {
       ...(entry?.item || {}),
       ...(entryItem || {}),
+      ...(cached || {}),
       ...d,
-      cover: d.cover || entryItem?.cover || entry?.item.cover,
-      backdrop: d.backdrop || entryItem?.backdrop || entry?.item.backdrop,
+      cover: d.cover || entryItem?.cover || cached?.cover || entry?.item.cover,
+      backdrop: d.backdrop || entryItem?.backdrop || cached?.backdrop || entry?.item.backdrop,
     };
     await pluginCommand("library.put", { pluginId: plugin.meta.id, item });
     await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });

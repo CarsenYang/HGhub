@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Page } from "./protocol";
+import type { MediaItem, Page } from "./protocol";
+import { rememberMediaItems } from "./mediaMetadataCache";
 import { pluginError, type InstalledPlugin } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 
@@ -61,6 +62,8 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
       if (cursor === undefined) { rememberPage(cacheKey, current.current); writeDiskPage(cacheKey, current.current); }
+      const mediaItems = items.filter(item => typeof (item as unknown as MediaItem).title === "string" && !Object.prototype.hasOwnProperty.call(item, "items"));
+      if (mediaItems.length) rememberMediaItems(plugin.meta.id, mediaItems as unknown as MediaItem[]);
     } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
   };
@@ -90,4 +93,26 @@ export function PageLoadMore({ next, busy, error, more, label = "加载更多", 
     observer.observe(node); return () => observer.disconnect();
   }, [next, busy, error, auto]);
   return <><div ref={sentinel} className="hpp-page-sentinel" aria-hidden="true"/><button className="hpp-more" disabled={busy || !next} onClick={more}>{busy ? "正在加载…" : next ? label : "没有更多内容"}</button></>;
+}
+
+
+function pageKeyPlugin(key: string): string | null {
+  try { const parsed = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null; } catch { return null; }
+}
+export function pageCacheStats(pluginId?: string) {
+  let count = 0;
+  for (const key of pageCache.keys()) if (!pluginId || pageKeyPlugin(key) === pluginId) count++;
+  try {
+    const disk = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, unknown>;
+    for (const key of Object.keys(disk)) if ((!pluginId || pageKeyPlugin(key) === pluginId) && !pageCache.has(key)) count++;
+  } catch { /* ignore */ }
+  return { count };
+}
+export function clearPageCache(pluginId?: string) {
+  for (const key of [...pageCache.keys()]) if (!pluginId || pageKeyPlugin(key) === pluginId) pageCache.delete(key);
+  try {
+    const disk = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, unknown>;
+    for (const key of Object.keys(disk)) if (!pluginId || pageKeyPlugin(key) === pluginId) delete disk[key];
+    localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(disk));
+  } catch { /* best-effort */ }
 }

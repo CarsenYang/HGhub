@@ -1,6 +1,7 @@
 import { IPlayF } from "../icons";
 import { useEffect, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
+import { rememberMediaItems } from "./mediaMetadataCache";
 import { pluginCommand, releaseMedia } from "./client";
 
 const ASSET_CACHE_TTL = 7 * 24 * 60 * 60_000;
@@ -96,9 +97,10 @@ async function requestAssetBatch(pluginId: string, assets: ImageRef[]): Promise<
     }
   }
 }
-async function loadAssetBatch(pluginId: string, assets: ImageRef[]): Promise<{ urls: string[]; sessionId: string | null }> {
+async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?: (urls: string[]) => void): Promise<{ urls: string[]; sessionId: string | null }> {
   return withAssetSlot(async () => {
     const result = await requestAssetBatch(pluginId, assets);
+    if (onPrepared) onPrepared(result.urls);
     let allData = true;
     const urls = await Promise.all(result.urls.map(async url => {
       try {
@@ -112,7 +114,7 @@ async function loadAssetBatch(pluginId: string, assets: ImageRef[]): Promise<{ u
   });
 }
 
-export async function fetchAssetUrls(pluginId: string, assets: ImageRef[]): Promise<{ urls: string[]; sessions: string[] }> {
+export async function fetchAssetUrls(pluginId: string, assets: ImageRef[], onRaw?: (urls: string[]) => void): Promise<{ urls: string[]; sessions: string[] }> {
   const encoded = JSON.stringify(assets), key = `${pluginId}|${encoded}`;
   const memory = assetMemory.get(key);
   if (memory && Date.now() - memory.at < ASSET_CACHE_TTL) return { urls: memory.urls, sessions: [] };
@@ -121,10 +123,13 @@ export async function fetchAssetUrls(pluginId: string, assets: ImageRef[]): Prom
     assetMemory.set(key, { urls: persisted, at: Date.now() });
     return { urls: persisted, sessions: [] };
   }
-  const urls: string[] = [], sessions: string[] = [];
+  const urls: string[] = [], rawUrls: string[] = [], sessions: string[] = [];
   let allData = true;
   for (let start = 0; start < assets.length; start += 200) {
-    const batch = await loadAssetBatch(pluginId, assets.slice(start, start + 200));
+    const batch = await loadAssetBatch(pluginId, assets.slice(start, start + 200), prepared => {
+      rawUrls.push(...prepared);
+      onRaw?.([...rawUrls]);
+    });
     urls.push(...batch.urls);
     if (batch.sessionId) { sessions.push(batch.sessionId); allData = false; }
   }
@@ -149,7 +154,7 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
     setUrls([]);
     if(!assets.length)return;
     void (async()=>{
-      const result=await fetchAssetUrls(pluginId,assets);
+      const result=await fetchAssetUrls(pluginId,assets,raw=>{if(!disposed)setUrls(raw);});
       if(disposed){for(const id of result.sessions)releaseMedia(id);return;}
       sessions.push(...result.sessions);
       setUrls(result.urls);
@@ -160,6 +165,8 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
 export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
   const assets=items.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);
   const urls=useAssetUrls(pluginId,assets);let n=0;
+  const metadataSignature=JSON.stringify(items.map(i=>[i.id,i.title,i.cover,i.backdrop]));
+  useEffect(()=>{ if(items.length) rememberMediaItems(pluginId,items); },[pluginId,metadataSignature]);
   return <div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{items.map((item,index)=>{
     const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
     return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{item.title.slice(0,2)}</span>}{item.badge&&<small>{item.badge}</small>}</div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
@@ -185,3 +192,46 @@ export function RowCard({ v, onOpen, cover }: { v: MediaItem; onOpen: () => void
 
 
 export function MediaRow({pluginId,items,open}:{pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void}) {const urls=useAssetUrls(pluginId,items.flatMap(i=>i.cover?[i.cover]:[]));let index=0;return <>{items.map(item=><RowCard key={item.id} v={item} cover={item.cover?urls[index++]:undefined} onOpen={()=>open(item)}/>)}</>;}
+
+
+export async function assetCacheStats(pluginId?: string) {
+  let count = 0, bytes = 0;
+  const prefix = pluginId ? `${pluginId}|` : null;
+  for (const [key, value] of assetMemory) {
+    if (prefix && !key.startsWith(prefix)) continue;
+    count++; bytes += value.urls.reduce((sum, url) => sum + url.length, 0);
+  }
+  const db = await openAssetDb(); if (!db) return { count, bytes };
+  return new Promise<{ count: number; bytes: number }>(resolve => {
+    try {
+      const tx = db.transaction(ASSET_STORE, "readonly"), store = tx.objectStore(ASSET_STORE), request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const key = String(cursor.key);
+        if (!prefix || key.startsWith(prefix)) {
+          const urls = (cursor.value as { urls?: unknown }).urls;
+          if (Array.isArray(urls)) { count++; bytes += urls.reduce((sum: number, url) => sum + (typeof url === "string" ? url.length : 0), 0); }
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve({ count, bytes });
+      tx.onerror = () => resolve({ count, bytes });
+      tx.onabort = () => resolve({ count, bytes });
+    } catch { resolve({ count, bytes }); }
+  });
+}
+export async function clearAssetCache(pluginId?: string) {
+  if (pluginId) { const prefix = `${pluginId}|`; for (const key of [...assetMemory.keys()]) if (key.startsWith(prefix)) assetMemory.delete(key); }
+  else assetMemory.clear();
+  const db = await openAssetDb(); if (!db) return;
+  await new Promise<void>(resolve => {
+    try {
+      const tx = db.transaction(ASSET_STORE, "readwrite"), store = tx.objectStore(ASSET_STORE);
+      if (!pluginId) { store.clear(); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); return; }
+      const prefix = `${pluginId}|`, request = store.openCursor();
+      request.onsuccess = () => { const cursor = request.result; if (!cursor) return; if (String(cursor.key).startsWith(prefix)) cursor.delete(); cursor.continue(); };
+      tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve();
+    } catch { resolve(); }
+  });
+}

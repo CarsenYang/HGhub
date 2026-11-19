@@ -161,3 +161,18 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
     </div>
   </div>;
 }
+
+
+export function categoryTreeStats(pluginId?: string) {
+  let count = 0;
+  for (const id of categoryTrees.keys()) if (!pluginId || id === pluginId) count++;
+  return { count };
+}
+export function clearCategoryTree(pluginId?: string) {
+  if (pluginId) categoryTrees.delete(pluginId); else categoryTrees.clear();
+  try {
+    const raw = JSON.parse(localStorage.getItem(CATEGORY_TREE_CACHE) || "{}") as Record<string, unknown>;
+    if (pluginId) delete raw[pluginId]; else for (const key of Object.keys(raw)) delete raw[key];
+    localStorage.setItem(CATEGORY_TREE_CACHE, JSON.stringify(raw));
+  } catch { /* best-effort */ }
+}
