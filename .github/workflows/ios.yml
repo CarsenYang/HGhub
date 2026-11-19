@@ -100,6 +100,7 @@ jobs:
               echo "=== $f"
               ls -lh "$f"
               strings "$f" | grep -E 'app_boot|host.media.configure|assets.prepare|media.prepare' | head -5 || true
+              nm -A "$f" 2>/dev/null | grep -E 'configure_media|prepare_assets|app_boot' | head -10 || true
             done
           } > libapp-inspect.txt 2>&1
 
