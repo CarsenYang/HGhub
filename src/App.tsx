@@ -30,6 +30,21 @@ function Application() {
   useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
   const manage=(focusId?:string)=>{host.clearAuth();app.push({kind:"plugins",focusId});};
   const open=(pluginId:string,mediaId:string)=>app.push({kind:"media",pluginId,mediaId});
+  /* iOS 从后台恢复时 WebView 可能保留一个滚动/安全区偏移，表现为底部白边。 */
+  useEffect(() => {
+    const reset = () => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
+    const visible = () => { if (!document.hidden) window.setTimeout(reset, 80); };
+    window.addEventListener("pageshow", reset);
+    window.addEventListener("orientationchange", reset);
+    document.addEventListener("visibilitychange", visible);
+    window.visualViewport?.addEventListener("resize", reset);
+    return () => {
+      window.removeEventListener("pageshow", reset);
+      window.removeEventListener("orientationchange", reset);
+      document.removeEventListener("visibilitychange", visible);
+      window.visualViewport?.removeEventListener("resize", reset);
+    };
+  }, []);
   useEffect(()=>{const fn=(e:KeyboardEvent)=>{
     const target=e.target as HTMLElement;
     if(e.defaultPrevented||document.querySelector("dialog[open]")||target.closest("input,textarea,select,[contenteditable=true],[role=dialog]"))return;

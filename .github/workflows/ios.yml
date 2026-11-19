@@ -79,6 +79,8 @@ jobs:
             /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist"
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$plist"
+            /usr/libexec/PlistBuddy -c "Delete :UIRequiresFullScreen" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$plist"
           done
           if [ "$count" -eq 0 ]; then
             echo "没有找到 Info.plist，ios init 可能失败" >&2

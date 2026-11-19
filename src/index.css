@@ -90,7 +90,9 @@ html.theme-light {
   --color-on-danger: var(--p-on-danger);
 }
 
-html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html, body, #root { height: 100%; height: 100dvh; min-height: 100%; overflow: hidden; overscroll-behavior: none; }
+html { background: var(--p-canvas); }
+#root { position: fixed; inset: 0; height: auto; }
 body {
   margin: 0;
   background: var(--p-canvas);
