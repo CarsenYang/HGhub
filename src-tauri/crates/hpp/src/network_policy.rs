@@ -204,8 +204,12 @@ fn validated_addresses(
 /// 与浏览器一致优先 IPv6：连接器以首个地址的协议族为首选，另一族在其失败后（Happy Eyeballs）兜底。
 /// 普通排序会把 IPv4 排在前面；共享 IPv4 出口被上游接口限流时，请求会挂起或返回 502/503，
 /// 而同一网络下浏览器走 IPv6 一切正常。
-fn sort_ipv6_first(addrs: &mut [SocketAddr]) {
-    addrs.sort_unstable_by_key(|addr| (addr.is_ipv4(), *addr));
+fn sort_ipv4_first(addrs: &mut [SocketAddr]) {
+    // Hyper tries pinned addresses in order, not with Happy Eyeballs. On networks
+    // with unusable IPv6, trying IPv6 first stalls every first request for the
+    // connect timeout before falling back to IPv4. Prefer IPv4; IPv6-only hosts
+    // still have IPv6 addresses in the list.
+    addrs.sort_unstable_by_key(|addr| (addr.is_ipv6(), *addr));
 }
 
 pub async fn resolve_target(url: &Url, strict: bool) -> Result<Vec<SocketAddr>, String> {
@@ -222,7 +226,7 @@ pub async fn resolve_target(url: &Url, strict: bool) -> Result<Vec<SocketAddr>, 
         .map_err(|_| "DNS 解析失败")?
         .collect(),
     };
-    sort_ipv6_first(&mut addrs);
+    sort_ipv4_first(&mut addrs);
     addrs.dedup();
     validated_addresses(addrs, strict)
 }
@@ -271,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn resolved_addresses_prefer_ipv6() {
+    fn resolved_addresses_prefer_ipv4() {
         let mut addrs: Vec<SocketAddr> = [
             "18.65.214.45:443",
             "[2600:9000:221c:5000:3:fdd6:fcc0:93a1]:443",
@@ -281,10 +285,10 @@ mod tests {
         .iter()
         .map(|s| s.parse().unwrap())
         .collect();
-        sort_ipv6_first(&mut addrs);
-        assert!(addrs[..2].iter().all(SocketAddr::is_ipv6), "{addrs:?}");
-        assert!(addrs[2..].iter().all(SocketAddr::is_ipv4), "{addrs:?}");
-        assert_eq!(addrs[2], "18.65.214.3:443".parse::<SocketAddr>().unwrap());
+        sort_ipv4_first(&mut addrs);
+        assert!(addrs[..2].iter().all(SocketAddr::is_ipv4), "{addrs:?}");
+        assert!(addrs[2..].iter().all(SocketAddr::is_ipv6), "{addrs:?}");
+        assert_eq!(addrs[0], "18.65.214.3:443".parse::<SocketAddr>().unwrap());
     }
 
     #[test]
