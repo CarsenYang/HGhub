@@ -24,6 +24,7 @@ import HomePage from "./plugins/HomePage";
 import { runBack } from "./back";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { startPrecache } from "./plugins/cacheEngine";
+const scrollPositions = new Map<string, number>();
 export default function App() { return <HostProvider><Application/></HostProvider>; }
 function Application() {
   const app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
@@ -60,9 +61,9 @@ function Application() {
     const attach = () => {
       const scroller = [...document.querySelectorAll<HTMLElement>(".hpp-scroll")].find(element => element.offsetParent !== null);
       if (!scroller) return false;
-      const saved = Number(localStorage.getItem(key) || 0);
+      const saved = scrollPositions.get(key) || 0;
       if (Number.isFinite(saved) && saved > 0) scroller.scrollTop = saved;
-      const save = () => { try { localStorage.setItem(key, String(scroller.scrollTop)); } catch { /* best-effort */ } };
+      const save = () => { scrollPositions.set(key, scroller.scrollTop); };
       scroller.addEventListener("scroll", save, { passive: true });
       cleanup = () => scroller.removeEventListener("scroll", save);
       return true;
