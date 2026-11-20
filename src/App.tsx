@@ -5,7 +5,8 @@ import { DesktopRail, DesktopTitleBar } from "./components/DesktopChrome";
 import ResizeHandles from "./components/ResizeHandles";
 import Plugins from "./pages/Plugins";
 import { HostProvider, useHost } from "./plugins/HostContext";
-import { BrowseFrame, PluginRecommendations, PluginCategory, PluginSearch } from "./plugins/BrowsePages";
+import { BrowseFrame, PluginRecommendations, PluginCategory, PluginSearch, clearCategoryTree } from "./plugins/BrowsePages";
+import { clearPageCache } from "./plugins/usePagedPlugin";
 import PluginMediaDetail from "./plugins/PluginMediaDetail";
 import LibraryPage from "./plugins/LibraryPage";
 import ApplicationSettings from "./plugins/ApplicationSettings";
@@ -26,6 +27,7 @@ import { startPrecache } from "./plugins/cacheEngine";
 export default function App() { return <HostProvider><Application/></HostProvider>; }
 function Application() {
   const app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
+  const [refreshEpoch,setRefreshEpoch]=useState(0),[pullDistance,setPullDistance]=useState(0),[refreshing,setRefreshing]=useState(false);
   const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
   useEffect(()=>{
     if(localStorage.getItem("hpp.precacheAuto")==="0")return;
@@ -69,6 +71,49 @@ function Application() {
     const second = window.setTimeout(() => { if (!cleanup) attach(); }, 350);
     return () => { window.clearTimeout(first); window.clearTimeout(second); cleanup?.(); };
   }, [top?.key, app.tab]);
+  useEffect(() => {
+    if (!isMobile || app.watching || app.fs) return;
+    let startY = 0, pulling = false, distance = 0, eligible = false;
+    const scroller = () => [...document.querySelectorAll<HTMLElement>(".hpp-scroll")].find(element => element.offsetParent !== null);
+    const onStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || document.querySelector("dialog[open]")) return;
+      const target = scroller();
+      if (!target || target.scrollTop > 0) return;
+      startY = event.touches[0].clientY; distance = 0; pulling = true; eligible = true;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!pulling) return;
+      const target = scroller();
+      if (!target || target.scrollTop > 0) { pulling = false; setPullDistance(0); return; }
+      distance = event.touches[0].clientY - startY;
+      if (distance <= 0) { setPullDistance(0); return; }
+      if (distance > 8 && event.cancelable) event.preventDefault();
+      setPullDistance(Math.min(80, distance));
+    };
+    const onEnd = () => {
+      if (!pulling) return;
+      pulling = false;
+      if (eligible && distance > 64 && !refreshing) {
+        setRefreshing(true); setPullDistance(0);
+        clearPageCache(); clearCategoryTree();
+        setRefreshEpoch(value => value + 1);
+        window.dispatchEvent(new Event("hpp.pullrefresh"));
+        void host.reload().catch(() => {}); void host.refreshLibrary().catch(() => {});
+        window.setTimeout(() => setRefreshing(false), 700);
+      } else setPullDistance(0);
+      distance = 0; eligible = false;
+    };
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onEnd);
+    window.addEventListener("touchcancel", onEnd);
+    return () => {
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onEnd);
+    };
+  }, [app.watching, app.fs, refreshing, host]);
   useEffect(()=>{const fn=(e:KeyboardEvent)=>{
     const target=e.target as HTMLElement;
     if(e.defaultPrevented||document.querySelector("dialog[open]")||target.closest("input,textarea,select,[contenteditable=true],[role=dialog]"))return;
@@ -80,15 +125,16 @@ function Application() {
     {!isMobile&&!app.watching&&<DesktopTitleBar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)}/>}
     <div className="relative flex-1 min-h-0 flex">{!isMobile&&!app.theater&&!app.watching&&<DesktopRail collapsed={collapsed}/>}<main className={`relative flex-1 min-w-0 overflow-hidden win-main ${app.watching?"is-watching-main":app.theater?"is-theater-main":""}`}>
       <div className="absolute inset-0" inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top} style={{bottom:isMobile&&!top&&!app.fs&&!app.clean&&!app.watching?"calc(40px + var(--sab, 0px))":0}}>
-        <HomePage open={open} manage={manage}/>
+        <HomePage key={!top && app.tab==="home" ? `home:${refreshEpoch}` : "home"} open={open} manage={manage}/>
       </div>
-      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?"calc(40px + var(--sab, 0px))":0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
-      {app.stack.map((page,i)=><div key={page.key} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
+      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?"calc(40px + var(--sab, 0px))":0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory key={`category:${!top ? refreshEpoch : 0}`} open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
+      {app.stack.map((page,i)=><div key={`${page.key}:${i===app.stack.length-1 ? refreshEpoch : 0}`} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
         {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={app.pop} manage={manage} active={i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
       </div>)}
       {host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
       {pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
     </main></div>
+    {isMobile&&(pullDistance > 0 || refreshing) && <div className="hpp-pull-indicator" role="status">{refreshing ? "正在刷新…" : pullDistance > 64 ? "松开刷新" : "下拉刷新"}</div>}
     {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
     {app.platform==="windows"&&<ResizeHandles/>}
   </div>;

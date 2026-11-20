@@ -53,6 +53,11 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     .filter(e => host.isLibraryEntryVisible(e.pluginId))
     .sort((a, b) => kind === "history" ? (b.lastProgress?.at || 0) - (a.lastProgress?.at || 0) : b.updatedAt - a.updatedAt);
   const covers = useLibraryCovers(visible);
+  useEffect(() => {
+    const refresh = () => void host.refreshLibrary().catch(() => {});
+    window.addEventListener("hpp.pullrefresh", refresh);
+    return () => window.removeEventListener("hpp.pullrefresh", refresh);
+  }, [host]);
   /* 旧片库条目可能没有保存 cover；进入历史时按详情接口补一次并写回片库。 */
   const backfilled = useRef(new Set<string>());
   useEffect(() => {

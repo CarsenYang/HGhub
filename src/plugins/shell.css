@@ -270,3 +270,18 @@
   color: var(--p-danger);
 }
 .hpp-subscription .hpp-sub-remove:hover { background: color-mix(in srgb, var(--p-danger) 16%, transparent); }
+.hpp-pull-indicator {
+  position: absolute;
+  top: calc(var(--sat, 0px) + 10px);
+  left: 50%;
+  z-index: 70;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p-s3) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent);
+  color: var(--p-on);
+  font-size: 12px;
+  box-shadow: 0 6px 20px #0004;
+  pointer-events: none;
+}

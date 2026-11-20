@@ -100,9 +100,11 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const canPlay = plugin.enabled && ["ready", "unloaded"].includes(plugin.status);
   const progress = useMemo(() => pluginProgressReporter(plugin.meta.id, mediaId, plugin.methods.includes("progress.report")), [plugin.meta.id, mediaId, plugin.revision]);
   useEffect(() => () => progress.pause(), [progress]);
-  const save = async () => {
+  const save = async (ended = false) => {
     const c = current.current, d = detailRef.current, seconds = position.current;
     if (!c || !d) return;
+    const duration = c.ep.durationSec ?? (durationRef.current > 0 ? durationRef.current : undefined);
+    const completed = ended || (duration !== undefined && seconds >= duration - 2);
     /* 详情接口不一定回传封面：保留列表项或已有片库条目里的封面，否则历史记录没有海报 */
     const cached = readMediaItem(plugin.meta.id, mediaId);
     const item = {
@@ -114,7 +116,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       backdrop: d.backdrop || entryItem?.backdrop || cached?.backdrop || entry?.item.backdrop,
     };
     await pluginCommand("library.put", { pluginId: plugin.meta.id, item });
-    await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });
+    await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: duration, completed });
     await latestHost.current.refreshLibrary();
   };
   const saveRef = useRef(save); saveRef.current = save;
@@ -188,7 +190,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       if (savedResult.status === 'rejected') { releaseMedia(r.sessionId); throw savedResult.reason; }
       if (n !== sequence.current) { releaseMedia(r.sessionId); return; }
       if (reason === 'play') {
-        position.current = savedResult.value?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
+        const savedProgress = savedResult.value;
+        const duration = savedProgress?.durationSec ?? ep.durationSec;
+        const finished = savedProgress?.completed === true || (duration !== undefined && savedProgress !== null && savedProgress.positionSec >= duration - 2);
+        position.current = finished ? 0 : savedProgress?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
         progress.select(ep.id, position.current);
         current.current = { ep, playlistId: listId };
       }
@@ -377,7 +382,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     {choices?.resolverRoute && <ResolverChooser key={choices.resolverRoute.host} route={choices.resolverRoute} busy={busy||!active} select={(resolverId,resolverHost)=>{const c=current.current;return c?play(c.ep,"switch",c.playlistId,{...selection.current,resolverId,resolverHost,resolverStreamIndex:0}):Promise.resolve(undefined);}}/>}</div></>;
   const detailPanel=detail?<><div className="legacy-detail-summary">{poster&&<img src={poster} alt=""/>}<div><h2>{detail.title}</h2><p>{plugin.meta.name}</p>{detail.score!==undefined&&<strong>{detail.score.toFixed(1)} 分</strong>}<p>{detail.episodeCount||currentList?.episodes.length||0} 集</p></div></div><h3>简介</h3><p className="hpp-description">{detail.description||"暂无简介"}</p>
     <button onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking?"取消追更":"追更"}</button>
-    {resume&&<button disabled={busy} onClick={()=>{const list=detail.playlists.find(p=>p.id===resume.playlistId),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
+    {resume&&<button disabled={busy} onClick={()=>{const list=detail.playlists.find(p=>p.id===resume.playlistId),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);const finished=resume.completed===true||(resume.durationSec!==undefined&&resume.positionSec>=resume.durationSec-2);void play(ep,"play",list.id,selection.current,finished?0:undefined);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
     {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
   const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
   return <div className={`legacy-media-page ${fullPlayback ? "hg-watching" : homePreview ? "hg-discovering" : "hg-detail-entry"}`}>
@@ -399,7 +404,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
       onPlaying={()=>{if(transitioning.current || media?.sessionId!==session.current?.sessionId)return;playing.current=true;progress.playing();prepareNext();}}
       onStopped={()=>{playing.current=false;prefetch.stopWarm();if(transitioning.current || media?.sessionId!==session.current?.sessionId)return;progress.pause();void save().catch(e=>setError(pluginError(e)));}}
-      onEnded={()=>{if(transitioning.current || media?.sessionId!==session.current?.sessionId)return;progress.end();void save().catch(()=>{});if(active&&host.prefs.autoNext){if(fullPlayback)void advanceEpisode(1);else presentation.onNext?.();}}} onFailure={failed}/>}
+      onEnded={()=>{if(transitioning.current || media?.sessionId!==session.current?.sessionId)return;progress.end();void save(true).catch(()=>{});if(active&&host.prefs.autoNext){if(fullPlayback)void advanceEpisode(1);else presentation.onNext?.();}}} onFailure={failed}/>}
     {detailOpen && active && <MediaDetailSheet item={detail || entryItem || null} poster={poster} source={plugin.meta.name}
       favorite={!!entry?.favorite} onFavorite={favoriteAction} onClose={()=>{setDetailOpen(false);if(!homePreview&&!fullPlayback)onBack?.();}}
       onPlay={beginPlayback} busy={busy || !canPlay || !detail || (!media && !currentList?.episodes.some(ep=>!ep.locked) && !currentList?.next)}

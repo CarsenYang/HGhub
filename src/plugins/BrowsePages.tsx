@@ -132,6 +132,8 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
     finally{if(locks.current.get(p.meta.id)===n)locks.current.delete(p.meta.id);if(n===epoch.current)setBusy(old=>({...old,[p.meta.id]:false}));}
   };
   const search=(q=query)=>{q=q.trim();if(!q||!chosen.length)return;setQuery(q);setHistory(old=>[q,...old.filter(h=>h!==q)].slice(0,20));request.cancelAll();const n=++epoch.current;locks.current.clear();consumed.current.clear();failedCursors.current.clear();searchFilters.current=values;setSubmitted(q);setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);for(const p of chosen)void load(p,q,n);};
+  const searchRef=useRef(search);searchRef.current=search;
+  useEffect(()=>{const refresh=()=>{if(submitted)void searchRef.current(submitted);};window.addEventListener("hpp.pullrefresh",refresh);return()=>window.removeEventListener("hpp.pullrefresh",refresh);},[submitted]);
   useEffect(()=>{if(submitted)search(submitted);},[JSON.stringify(values)]);
   const hits=chosen.flatMap(p=>(pages[p.meta.id]?.items||[]).map(item=>({pluginId:p.meta.id,item}))),groups=mergeSearch(hits);
   const visibleGroups=tab==="all"?groups:hits.filter(h=>h.pluginId===tab).map(h=>[h]);

@@ -165,7 +165,8 @@ impl Library {
                     }
                 }
                 let k = key(&[plugin, media]);
-                let mut progress = json!({"pluginId":plugin,"mediaId":media,"episodeId":episode,"positionSec":p["positionSec"],"at":now()});
+                let completed = p.get("completed").and_then(Value::as_bool).unwrap_or(false);
+                let mut progress = json!({"pluginId":plugin,"mediaId":media,"episodeId":episode,"positionSec":p["positionSec"],"completed":completed,"at":now()});
                 if let Some(playlist) = playlist {
                     progress["playlistId"] = json!(playlist);
                 }
