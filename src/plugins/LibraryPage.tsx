@@ -107,6 +107,17 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     if (group) setDownloadQueue({ items: group.items, initialId: record.id });
     else setError("下载记录不完整");
   };
+  const retryDownload = async (record: DownloadRecord) => {
+    try {
+      await pluginCommand("downloads.start", {
+        pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId,
+        playlistId: record.playlistId, title: record.title, mediaTitle: record.mediaTitle,
+        episodeLabel: record.episodeLabel, episodeIndex: record.episodeIndex, poster: record.poster,
+      });
+      await pluginCommand("downloads.remove", { id: record.id });
+      setDownloads(old => old.filter(item => item.id !== record.id));
+    } catch (e) { setError(pluginError(e)); }
+  };
   const removeDownload = async (record: DownloadRecord) => {
     if (!window.confirm(`删除下载「${record.title}」？`)) return;
     try { await pluginCommand("downloads.remove", { id: record.id }); setDownloads(old => old.filter(item => item.id !== record.id)); }
@@ -145,6 +156,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
           <button disabled={record.status !== "done"} onClick={() => playDownload(record)}>{record.episodeLabel || record.title}</button>
           <small>{record.status === "done" ? "已下载" : record.status === "downloading" ? `下载中 ${record.done}/${record.total || "?"}` : record.status === "queued" ? "等待下载" : record.status === "failed" ? (record.error || "下载失败") : record.status}</small>
           {record.total > 0 && <progress max={record.total} value={record.done}/>}
+          {record.status === "failed" && <button onClick={() => void retryDownload(record)}>重试</button>}
           <button className="hpp-danger" onClick={() => void removeDownload(record)}>删除</button>
         </div>)}</div>
       </details>)}</section>
