@@ -192,7 +192,9 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       if (reason === 'play') {
         const savedProgress = savedResult.value;
         const duration = savedProgress?.durationSec ?? ep.durationSec;
-        const finished = savedProgress?.completed === true || (duration !== undefined && savedProgress !== null && savedProgress.positionSec >= duration - 2);
+        /* Old builds did not persist completed/duration. Starting those at the end causes an endless next-episode loop after rewatch. */
+        const legacyUnknown = savedProgress !== null && savedProgress !== undefined && savedProgress.completed === undefined && duration === undefined;
+        const finished = savedProgress?.completed === true || legacyUnknown || (duration !== undefined && savedProgress !== null && savedProgress.positionSec >= duration - 2);
         position.current = finished ? 0 : savedProgress?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
         progress.select(ep.id, position.current);
         current.current = { ep, playlistId: listId };
@@ -382,7 +384,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     {choices?.resolverRoute && <ResolverChooser key={choices.resolverRoute.host} route={choices.resolverRoute} busy={busy||!active} select={(resolverId,resolverHost)=>{const c=current.current;return c?play(c.ep,"switch",c.playlistId,{...selection.current,resolverId,resolverHost,resolverStreamIndex:0}):Promise.resolve(undefined);}}/>}</div></>;
   const detailPanel=detail?<><div className="legacy-detail-summary">{poster&&<img src={poster} alt=""/>}<div><h2>{detail.title}</h2><p>{plugin.meta.name}</p>{detail.score!==undefined&&<strong>{detail.score.toFixed(1)} 分</strong>}<p>{detail.episodeCount||currentList?.episodes.length||0} 集</p></div></div><h3>简介</h3><p className="hpp-description">{detail.description||"暂无简介"}</p>
     <button onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking?"取消追更":"追更"}</button>
-    {resume&&<button disabled={busy} onClick={()=>{const list=detail.playlists.find(p=>p.id===resume.playlistId),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);const finished=resume.completed===true||(resume.durationSec!==undefined&&resume.positionSec>=resume.durationSec-2);void play(ep,"play",list.id,selection.current,finished?0:undefined);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
+    {resume&&<button disabled={busy} onClick={()=>{const list=detail.playlists.find(p=>p.id===resume.playlistId),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);const finished=resume.completed===true||(resume.completed===undefined&&resume.durationSec===undefined)||(resume.durationSec!==undefined&&resume.positionSec>=resume.durationSec-2);void play(ep,"play",list.id,selection.current,finished?0:undefined);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
     {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
   const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
   return <div className={`legacy-media-page ${fullPlayback ? "hg-watching" : homePreview ? "hg-discovering" : "hg-detail-entry"}`}>
