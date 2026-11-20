@@ -6,6 +6,7 @@ import { usePluginRequests } from "../plugins/usePluginRequests";
 import PluginForms from "../plugins/PluginForms";
 import PluginDistribution from "../plugins/PluginDistribution";
 import { useHost } from "../plugins/HostContext";
+let sessionPluginOptions: string | null = null;
 const statuses: Record<InstalledPlugin["status"], string> = { ready: "已就绪", unloaded: "待加载", failed: "运行失败", incompatible: "不兼容", disabled: "已停用" };
 function ErrorMessage({ error }: { error: string }) { return error ? <div className="hpp-error" role="alert">{error}</div> : null; }
 export default function Plugins({onBack,focusId}: {onBack:()=>void;focusId?:string}) {
@@ -16,13 +17,10 @@ export default function Plugins({onBack,focusId}: {onBack:()=>void;focusId?:stri
 function PluginManagement({ plugins, reload, focusId = "" }: { plugins: InstalledPlugin[]; reload: () => Promise<void>; focusId?: string }) {
   const request = usePluginRequests();
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const [options, setOptions] = useState<string | null>(() => {
-    if (focusId) return focusId;
-    try { return localStorage.getItem("hpp.plugins.options"); } catch { return null; }
-  });
+  const [options, setOptions] = useState<string | null>(() => focusId || sessionPluginOptions);
   const [tab, setTab] = useState<"installed" | "import">("installed");
   useEffect(() => { if (focusId) { setOptions(focusId); setTab("installed"); } }, [focusId]);
-  useEffect(() => { try { if (options) localStorage.setItem("hpp.plugins.options", options); else localStorage.removeItem("hpp.plugins.options"); } catch { /* best-effort */ } }, [options]);
+  useEffect(() => { sessionPluginOptions = options; }, [options]);
   const perform = async (action: string, params: Record<string, unknown>) => { setBusy(true); setError(""); try { await request(action, params); await reload(); } catch (e) { setError(pluginError(e)); } finally { setBusy(false); } };
   return <><nav className="hpp-provider-tabs" aria-label="插件中心分栏"><button aria-pressed={tab === "installed"} onClick={() => setTab("installed")}><ICpu size={17}/>已安装 <small>{plugins.length}</small></button><button aria-pressed={tab === "import"} onClick={() => setTab("import")}><IPlus size={17}/>导入与订阅</button></nav><div className="hpp-scroll"><div className="hpp-content">
     <div hidden={tab !== "import"}><PluginDistribution plugins={plugins} reload={reload} /></div>
