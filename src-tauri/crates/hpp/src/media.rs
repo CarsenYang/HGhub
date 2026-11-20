@@ -283,23 +283,25 @@ fn matches(pattern: &str, value: &str) -> bool {
     }
 }
 impl PluginManager {
-    pub(crate) async fn export_media(self: &Arc<PluginManager>, prepared: &PreparedMedia, dir: &std::path::Path, id: &str) -> Result<(usize, usize, u64, BTreeMap<String, String>)> {
+    pub(crate) async fn export_media(self: &Arc<PluginManager>, prepared: &PreparedMedia, dir: &std::path::Path, id: &str) -> Result<(usize, usize, u64, BTreeMap<String, String>, BTreeMap<String, String>)> {
         tokio::fs::create_dir_all(dir).await?;
         let session = self.sessions.sessions.lock().unwrap().get(&prepared.session_id).cloned()
             .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体会话已释放"))?;
         let root = prepared.url.rsplit('/').next().and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
         let base = self.sessions.base.get().cloned().unwrap_or_default();
         let mut kinds = BTreeMap::new();
+        let mut content_types = BTreeMap::new();
         if prepared.format != "hls" {
             let resource = session.resources.lock().unwrap().get(root).cloned()
                 .ok_or_else(|| PluginError::invalid("下载资源不存在"))?;
             let response = proxy_upstream(self, &session, &prepared.session_id, resource, Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
             if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载资源失败：HTTP {}", response.status().as_u16()))); }
+            content_types.insert("0".into(), response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("video/mp4").to_string());
             let data = to_bytes(response.into_body(), 512 * 1024 * 1024).await
                 .map_err(|_| PluginError::invalid("媒体文件过大，暂不支持下载"))?;
             tokio::fs::write(dir.join("0"), &data).await?;
             self.downloads.update(id, |record| { record.total = 1; record.done = 1; record.bytes = data.len() as u64; }).ok();
-            return Ok((0, 1, data.len() as u64, BTreeMap::from([("0".into(), "media".into())])));
+            return Ok((0, 1, data.len() as u64, BTreeMap::from([("0".into(), "media".into())]), content_types));
         }
         let mut processed = std::collections::HashSet::new();
         loop {
@@ -309,6 +311,7 @@ impl PluginManager {
                 if resource.kind != "playlist" || !processed.insert(index) { continue; }
                 let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
                 if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载清单失败：HTTP {}", response.status().as_u16()))); }
+                content_types.insert(index.to_string(), response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/vnd.apple.mpegurl").to_string());
                 let data = to_bytes(response.into_body(), MAX_RESOURCE).await
                     .map_err(|_| PluginError::invalid("HLS 清单过大"))?;
                 let text = String::from_utf8(data.to_vec()).map_err(|_| PluginError::new("UPSTREAM_CHANGED", "HLS 清单不是 UTF-8"))?;
@@ -327,6 +330,7 @@ impl PluginManager {
             if processed.contains(&index) { continue; }
             let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
             if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载分片失败：HTTP {}", response.status().as_u16()))); }
+            content_types.insert(index.to_string(), response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string());
             let data = to_bytes(response.into_body(), 64 * 1024 * 1024).await
                 .map_err(|_| PluginError::invalid("下载资源过大"))?;
             bytes += data.len() as u64;
@@ -334,7 +338,7 @@ impl PluginManager {
             kinds.insert(index.to_string(), resource.kind.clone());
             self.downloads.update(id, |record| { record.total = snapshot.len(); record.done += 1; record.bytes += data.len() as u64; }).ok();
         }
-        Ok((root, total, bytes, kinds))
+        Ok((root, total, bytes, kinds, content_types))
     }
     pub async fn prepare_assets(
         self: &Arc<Self>,
@@ -730,13 +734,14 @@ async fn serve_offline(
         let kind = record.kinds.get(&index).ok_or_else(|| PluginError::invalid("离线下标无效"))?;
         let path = manager.downloads.dir(&id).join(&index);
         let data = tokio::fs::read(path).await?;
-        let content_type = match kind.as_str() {
+        let fallback = match kind.as_str() {
             "playlist" => "application/vnd.apple.mpegurl",
             "segment" => "video/mp2t",
             "key" => "application/octet-stream",
             "media" | "map" => "video/mp4",
             _ => "application/octet-stream",
         };
+        let content_type = record.content_types.get(&index).map(String::as_str).unwrap_or(fallback);
         bounded_response(data, content_type, method, &headers)
     }.await;
     cors(result.unwrap_or_else(|error| Response::builder().status(404).body(Body::from(error.message)).unwrap()))

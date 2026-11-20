@@ -37,6 +37,8 @@ pub struct DownloadRecord {
     pub format: String,
     pub root: usize,
     pub kinds: BTreeMap<String, String>,
+    #[serde(default)]
+    pub content_types: BTreeMap<String, String>,
     pub error: Option<String>,
     pub created_at: u64,
 }
@@ -115,7 +117,7 @@ impl PluginManager {
             episode_index: p["episodeIndex"].as_u64(),
             poster: p["poster"].as_str().filter(|value| value.starts_with("data:image/") && value.len() <= 2 * 1024 * 1024).map(String::from),
             status: "queued".into(), done: 0, total: 0, bytes: 0,
-            format: "hls".into(), root: 0, kinds: BTreeMap::new(), error: None,
+            format: "hls".into(), root: 0, kinds: BTreeMap::new(), content_types: BTreeMap::new(), error: None,
             created_at: crate::store::now(),
         };
         std::fs::create_dir_all(self.downloads.dir(&record.id))?;
@@ -153,9 +155,9 @@ impl PluginManager {
         let dir = self.downloads.dir(id);
         let result = self.export_media(&prepared, &dir, id).await;
         self.sessions.release(&prepared.session_id);
-        let (root, total, bytes, kinds) = result?;
+        let (root, total, bytes, kinds, content_types) = result?;
         self.downloads.update(id, |record| {
-            record.root = root; record.total = total; record.done = total; record.bytes = bytes; record.kinds = kinds;
+            record.root = root; record.total = total; record.done = total; record.bytes = bytes; record.kinds = kinds; record.content_types = content_types;
         })?;
         Ok(())
     }
