@@ -5,7 +5,6 @@ import { usePluginRequests } from "./usePluginRequests";
 import type { Episode, MediaDetail, MediaItem, Page } from "./protocol";
 import { Notice } from "./BrowsePages";
 import { matchedSourceEpisode, metadataCompatible, sourceEpisodes, sourceScore, type SourceCandidate, type SourceStart } from "./sourceMatching";
-import { getPluginLatency } from "./pluginLatency";
 
 export default function SourceSwitcher({ plugin, detail, previousEpisode, getPosition, beforeSwitch, onConfirm, onClose }: {
   plugin: InstalledPlugin; detail: MediaDetail; previousEpisode?: Episode;
@@ -108,11 +107,7 @@ export default function SourceSwitcher({ plugin, detail, previousEpisode, getPos
   for (const hit of [...linked.map(e => ({ pluginId: e.pluginId, item: e.item })), ...hits]) {
     if (available.some(p => p.meta.id === hit.pluginId) && !candidates.some(c => c.pluginId === hit.pluginId && c.item.id === hit.item.id)) candidates.push(hit);
   }
-  candidates.sort((a, b) => {
-    const score = sourceScore(detail, b.item) - sourceScore(detail, a.item);
-    if (score) return score;
-    return (getPluginLatency(a.pluginId) ?? Infinity) - (getPluginLatency(b.pluginId) ?? Infinity);
-  });
+  candidates.sort((a, b) => sourceScore(detail, b.item) - sourceScore(detail, a.item));
   return <div className="hpp-source-overlay"><div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="hpp-source-title" className="hpp-page hpp-source-dialog">
     <header className="hpp-header"><h2 id="hpp-source-title">换源 · {detail.title}</h2><div className="hpp-header-tools"><button disabled={commitLock.current} onClick={onClose}>取消换源</button></div></header>
     <div className="hpp-scroll"><div className="hpp-content"><Notice error={error}/>

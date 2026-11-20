@@ -1,14 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, type InstalledPlugin } from "./client";
 import type { MediaItem } from "./protocol";
 import { clearMetadataCache } from './metadataCache';
 import { emptyUpdateState, pendingUpdates, tickPluginUpdates, type UpdateState } from "./updateClient";
-import { getPluginLatency, pluginLatencyVersion, subscribePluginLatency } from "./pluginLatency";
 
 export interface LocalProgress { pluginId: string; mediaId: string; playlistId?: string; episodeId: string; positionSec: number; durationSec?: number; completed?: boolean; at: number }
 export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string }
-export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean }
-const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true };
+export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; autoEndpointSpeed: boolean }
+const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true, autoEndpointSpeed: true };
 const MATURE_CACHE_KEY = "hpp.maturePluginIds";
 function readMatureIds(): Set<string> {
   try {
@@ -22,7 +21,7 @@ function readPreferences(): Preferences {
     for (const key of ["homeMode", "searchMode"] as const) if (["all", "single", "multiple"].includes(raw[key])) p[key] = raw[key];
     for (const key of ["homeIds", "searchIds", "order", "hiddenHomeIds", "hiddenSections"] as const) if (Array.isArray(raw[key])) p[key] = [...new Set<string>(raw[key].filter((v: unknown) => typeof v === "string"))];
     if (raw.sectionOrder && typeof raw.sectionOrder === "object" && !Array.isArray(raw.sectionOrder)) p.sectionOrder = Object.fromEntries(Object.entries(raw.sectionOrder).filter(([,v]) => Array.isArray(v)).map(([id,v]) => [id, [...new Set((v as unknown[]).filter((id): id is string => typeof id === "string"))]]));
-    p.mature = raw.mature === true; p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; return p;
+    p.mature = raw.mature === true; p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.autoEndpointSpeed = raw.autoEndpointSpeed !== false; return p;
   } catch { return defaults; }
 }
 const Ctx = createContext<{
@@ -92,13 +91,38 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   }, [reload, refreshLibrary]);
   useEffect(() => onPluginAuthFailure(f => { clearMetadataCache(); if (!f.silent) setAuthPrompt(f); }), []);
   useEffect(() => onPluginAuthSuccess(id => { clearMetadataCache(); setAuthPrompt(old => old?.id === id ? null : old); }), []);
-  const latencyVersion = useSyncExternalStore(subscribePluginLatency, pluginLatencyVersion, () => 0);
   const sources = useMemo(() => plugins.filter(p => p.enabled && p.meta.kind !== "resolver" && ["ready", "unloaded"].includes(p.status) && (prefs.mature || !p.meta.mature)).sort((a,b) => {
-    const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; };
-    const left = getPluginLatency(a.meta.id), right = getPluginLatency(b.meta.id);
-    if (left !== null && right !== null && Math.abs(left - right) > 50) return left - right;
-    return index(a.meta.id)-index(b.meta.id);
-  }), [plugins, prefs, latencyVersion]);
+    const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; }; return index(a.meta.id)-index(b.meta.id);
+  }), [plugins, prefs]);
+  const endpointProbed = useRef(new Set<string>());
+  useEffect(() => {
+    if (!prefs.autoEndpointSpeed || !plugins.length) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const plugin of plugins) {
+          if (!live) return;
+          if (!plugin.enabled || !["ready", "unloaded"].includes(plugin.status) || !plugin.methods.includes("endpoints.list") || endpointProbed.current.has(plugin.meta.id)) continue;
+          endpointProbed.current.add(plugin.meta.id);
+          try {
+            const probes = await pluginCommand<{ id: string; latencyMs: number; ok: boolean }[]>("endpoint.probe", { id: plugin.meta.id, requestId: crypto.randomUUID() });
+            if (!live) return;
+            const fastest = probes.filter(probe => probe.ok).sort((a, b) => a.latencyMs - b.latencyMs)[0];
+            const video = document.querySelector("video");
+            if (fastest && fastest.id !== plugin.endpoint?.id && !(video && !video.paused)) {
+              await pluginCommand("endpoint.set", { id: plugin.meta.id, endpointId: fastest.id });
+            }
+          } catch { /* keep the current endpoint */ }
+        }
+      })();
+    }, 2500);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [plugins, prefs.autoEndpointSpeed]);
+  useEffect(() => {
+    const endpointChanged = () => { void reload().catch(e => setError(pluginError(e))); void refreshLibrary().catch(e => setError(pluginError(e))); };
+    window.addEventListener("hpp.endpoint.changed", endpointChanged);
+    return () => window.removeEventListener("hpp.endpoint.changed", endpointChanged);
+  }, [reload, refreshLibrary]);
   const put = useCallback(async (pluginId: string, item: MediaItem, changes = {}) => { await pluginCommand("library.put", { pluginId, item, ...changes }); await refreshLibrary(); }, [refreshLibrary]);
   return <Ctx.Provider value={{ plugins, sources, library, isMaturePlugin, isLibraryEntryVisible, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
 }

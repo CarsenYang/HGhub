@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { probeMediaCapabilities } from "./mediaCapabilities";
-import { recordPluginLatency } from "./pluginLatency";
 import type { PlaybackInfo, PlaybackServer, PluginFailure, PluginMeta, Codec, MediaFormat } from "./protocol";
 
 export interface InstalledPlugin {
@@ -41,14 +40,13 @@ export function onPluginAuthSuccess(listener: (id: string) => void) {
   return () => { authSuccessListeners.delete(listener); };
 }
 export async function pluginCommand<T>(action: string, params: Record<string, unknown> = {}, options: { notifyAuth?: boolean } = {}): Promise<T> {
-  const started = performance.now();
   try {
     await ensureMediaCapabilities();
     const result = await invoke<T>("hpp_manage", { action, params });
-    if ((action === "call" || action === "endpoint.list") && typeof params.id === "string") recordPluginLatency(params.id, performance.now() - started);
     if (["updates.startup", "updates.tick", "updates.install"].includes(action) && (result as { changed?: boolean })?.changed) window.dispatchEvent(new Event("hpp.changed"));
     if (["updates.check", "updates.policy.set", "updates.install", "updates.dismiss", "subscriptions.save", "subscriptions.remove"].includes(action)) window.dispatchEvent(new Event("hpp.updates.changed"));
-    if (["import", "enable", "retry", "remove", "restore", "distribution.apply", "settings.set", "endpoint.set", "endpoint.list"].includes(action)) window.dispatchEvent(new Event("hpp.changed"));
+    if (["import", "enable", "retry", "remove", "restore", "distribution.apply", "settings.set", "endpoint.list"].includes(action)) window.dispatchEvent(new Event("hpp.changed"));
+    if (action === "endpoint.set") window.dispatchEvent(new Event("hpp.endpoint.changed"));
     const isAuth = action === "form.submit" && (params.target as { kind?: string })?.kind === "auth" || action === "call" && params.method === "auth.submit";
     if (action === 'call' && params.method === 'auth.logout') window.dispatchEvent(new Event('hpp.changed'));
     if (isAuth && typeof params.id === "string" && (result as { status?: string })?.status === "ok") {
