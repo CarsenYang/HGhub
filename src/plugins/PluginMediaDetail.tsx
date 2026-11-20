@@ -72,6 +72,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
   const detailRef = useRef<MediaItem | null>(detail || entryItem || null), latestHost = useRef(host); detailRef.current = detail || entryItem || null; latestHost.current = host;
   const session = useRef<PreparedMedia | null>(null), lastSave = useRef(0);
+  const resumePlay = useRef<() => void>(() => {});
   const failedWhileHidden = useRef(false);
   const transitioning = useRef(false), bufferAhead = useRef(0), playing = useRef(false);
   const durationRef = useRef(0), pagePending = useRef('');
@@ -217,6 +218,11 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       if (available) setChoices(available);
     } finally { if (n === sequence.current) { transitioning.current = false; setBusy(false); } }
   };
+  resumePlay.current = () => {
+    const currentEpisode = current.current;
+    if (!fullPlayback || !active || !currentEpisode || busy) return;
+    void play(currentEpisode.ep, "refresh", currentEpisode.playlistId);
+  };
   useEffect(() => {
     if (!start || !detail || !active || !canPlay || startedFromSource.current) return;
     startedFromSource.current = true;
@@ -240,6 +246,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     })().catch(e => { if (live) setError(pluginError(e)); });
     return () => { live = false; };
   }, [start, !!detail, active, canPlay]);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (!hiddenAt) return;
+      const away = Date.now() - hiddenAt; hiddenAt = 0;
+      const expires = session.current?.playback.expiresAt;
+      if (away > 20_000 || (expires !== undefined && Date.now() > expires - 5_000)) resumePlay.current();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!playbackRequested || (!detail && !entryEpisodeId) || start || !active || !canPlay || autoStarted.current) return;
