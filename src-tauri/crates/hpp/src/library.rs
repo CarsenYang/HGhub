@@ -181,6 +181,21 @@ impl Library {
                 data.progress.insert(progress_key(p)?, progress.clone());
                 progress
             }
+            "progress.remove" => {
+                let plugin = ident(p, "pluginId")?;
+                let media = ident(p, "mediaId")?;
+                let entry_key = key(&[plugin, media]);
+                let keep_entry = if let Some(entry) = data.entries.get_mut(&entry_key) {
+                    entry.as_object_mut().unwrap().remove("lastProgress");
+                    entry["updatedAt"] = json!(now());
+                    entry["favorite"].as_bool().unwrap_or(false) || entry["tracking"].as_bool().unwrap_or(false)
+                } else { false };
+                if !keep_entry { data.entries.remove(&entry_key); }
+                let prefix = serde_json::to_string(&json!([plugin, media])).unwrap();
+                let prefix = prefix.trim_end_matches(']').to_string();
+                data.progress.retain(|key, _| !key.starts_with(&prefix));
+                Value::Null
+            }
             "progress.get" => data
                 .progress
                 .get(&progress_key(p)?)

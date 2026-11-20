@@ -252,3 +252,21 @@ async fn capability_discovery_and_removal_keep_local_library() {
         "failed"
     );
 }
+
+#[test]
+fn removing_one_history_entry_keeps_or_drops_the_library_entry_correctly() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open(dir.path().join("library.json")).unwrap();
+    library.operation("put", &json!({"pluginId":"a","item":{"id":"keep","title":"Keep"},"favorite":true})).unwrap();
+    library.operation("put", &json!({"pluginId":"a","item":{"id":"drop","title":"Drop"}})).unwrap();
+    for media in ["keep", "drop"] {
+        library.operation("progress.set", &json!({"pluginId":"a","mediaId":media,"playlistId":"main","episodeId":"ep","positionSec":7})).unwrap();
+    }
+    library.operation("progress.remove", &json!({"pluginId":"a","mediaId":"keep"})).unwrap();
+    let kept = library.operation("get", &json!({"pluginId":"a","mediaId":"keep"})).unwrap();
+    assert_eq!(kept["favorite"], true);
+    assert!(kept.get("lastProgress").is_none());
+    assert_eq!(library.operation("progress.get", &json!({"pluginId":"a","mediaId":"keep","playlistId":"main","episodeId":"ep"})).unwrap(), serde_json::Value::Null);
+    library.operation("progress.remove", &json!({"pluginId":"a","mediaId":"drop"})).unwrap();
+    assert_eq!(library.operation("get", &json!({"pluginId":"a","mediaId":"drop"})).unwrap(), serde_json::Value::Null);
+}
