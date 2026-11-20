@@ -38,7 +38,7 @@ function rememberPage<T>(key: string, page: Page<T>) {
 }
 
 export function seedPageCache<T extends { id: string }>(plugin: InstalledPlugin, method: string, args: Record<string, unknown>, limit: number, page: Page<T>) {
-  const cacheKey = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit]);
+  const cacheKey = JSON.stringify([plugin.meta.id, method, args, limit]);
   rememberPage(cacheKey, page);
   writeDiskPage(cacheKey, page);
 }
@@ -48,10 +48,14 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean;
 }) {
   const request = usePluginRequests(), epoch = useRef(0), lock = useRef(false), consumed = useRef(new Set<string>());
-  const current = useRef<Page<T> | null>(null), failed = useRef<string | undefined>(undefined);
-  const [page, setPage] = useState<Page<T> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [warning, setWarning] = useState("");
   const key = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit, enabled]);
-  const cacheKey = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit]);
+  const cacheKey = JSON.stringify([plugin.meta.id, method, args, limit]);
+  const [page, setPage] = useState<Page<T> | null>(() => {
+    if (!enabled) return null;
+    return (pageCache.get(cacheKey)?.page ?? readDiskPage(cacheKey)?.page ?? null) as Page<T> | null;
+  });
+  const current = useRef<Page<T> | null>(page), failed = useRef<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [warning, setWarning] = useState("");
   const load = async (cursor?: string, refresh = false, silent = false) => {
     if (!enabled || lock.current || cursor !== undefined && consumed.current.has(cursor)) return;
     lock.current = true; const n = epoch.current;
@@ -123,4 +127,12 @@ export function clearPageCache(pluginId?: string) {
     for (const key of Object.keys(disk)) if (!pluginId || pageKeyPlugin(key) === pluginId) delete disk[key];
     localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(disk));
   } catch { /* best-effort */ }
+}
+
+
+if (typeof window !== "undefined") {
+  window.addEventListener("hpp.changed", () => {
+    pageCache.clear();
+    try { localStorage.removeItem(PAGE_DISK_KEY); } catch { /* best-effort */ }
+  });
 }

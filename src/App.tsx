@@ -52,6 +52,23 @@ function Application() {
       window.visualViewport?.removeEventListener("resize", reset);
     };
   }, []);
+  useEffect(() => {
+    const key = `hpp.scroll:${top?.key || app.tab}`;
+    let cleanup: (() => void) | undefined;
+    const attach = () => {
+      const scroller = [...document.querySelectorAll<HTMLElement>(".hpp-scroll")].find(element => element.offsetParent !== null);
+      if (!scroller) return false;
+      const saved = Number(localStorage.getItem(key) || 0);
+      if (Number.isFinite(saved) && saved > 0) scroller.scrollTop = saved;
+      const save = () => { try { localStorage.setItem(key, String(scroller.scrollTop)); } catch { /* best-effort */ } };
+      scroller.addEventListener("scroll", save, { passive: true });
+      cleanup = () => scroller.removeEventListener("scroll", save);
+      return true;
+    };
+    const first = window.setTimeout(attach, 60);
+    const second = window.setTimeout(() => { if (!cleanup) attach(); }, 350);
+    return () => { window.clearTimeout(first); window.clearTimeout(second); cleanup?.(); };
+  }, [top?.key, app.tab]);
   useEffect(()=>{const fn=(e:KeyboardEvent)=>{
     const target=e.target as HTMLElement;
     if(e.defaultPrevented||document.querySelector("dialog[open]")||target.closest("input,textarea,select,[contenteditable=true],[role=dialog]"))return;

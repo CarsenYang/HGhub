@@ -9,7 +9,16 @@ export type Page = PageInput & { key: string };
 function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; } }
 function useApplication() {
   const [theme, setTheme] = useState<Theme>(() => read<string>("hpp.theme", "dark") === "light" ? "light" : "dark");
-  const [tab, setTabRaw] = useState<Tab>("home"), [stack, setStack] = useState<Page[]>([]);
+  const [tab, setTabRaw] = useState<Tab>(() => {
+    const saved = read<string>("hpp.nav.tab", "home");
+    return (["home", "category", "search", "profile"] as string[]).includes(saved) ? saved as Tab : "home";
+  });
+  const [stack, setStack] = useState<Page[]>(() => {
+    const saved = read<unknown>("hpp.nav.stack", []);
+    if (!Array.isArray(saved)) return [];
+    const kinds = new Set(["plugins", "settings", "media", "section", "live", "articles", "article", "feed", "recommendations"]);
+    return saved.filter((page): page is Page => !!page && typeof page === "object" && typeof (page as Page).key === "string" && kinds.has((page as Page).kind)).slice(-20);
+  });
   const [muteOnStartup, setMuteOnStartup] = useState(() => read<boolean>("hpp.startMuted", true) !== false);
   const [volume, setVolume] = useState(() => { const v = read("hpp.volume", 0.7); return typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7; });
   const [watching, setWatching] = useState(false);
@@ -21,6 +30,9 @@ function useApplication() {
     document.documentElement.classList.toggle("theme-light", theme === "light"); document.documentElement.style.colorScheme = theme;
     try { localStorage.setItem("hpp.theme", JSON.stringify(theme)); localStorage.setItem("hpp.startMuted", JSON.stringify(muteOnStartup)); localStorage.setItem("hpp.volume", JSON.stringify(volume)); } catch { setError("无法保存应用偏好"); }
   }, [theme, muteOnStartup, volume]);
+  useEffect(() => {
+    try { localStorage.setItem("hpp.nav.tab", JSON.stringify(tab)); localStorage.setItem("hpp.nav.stack", JSON.stringify(stack)); } catch { /* navigation remains usable */ }
+  }, [tab, stack]);
   useEffect(() => { void invoke<{strict_security:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
   const setStrictSecurity = useCallback(async (strict: boolean) => { setPending(true); try { setStrict(await invoke<boolean>("security_set", { strict })); } finally { setPending(false); } }, []);
   const setTab = useCallback((tab: Tab) => { setTabRaw(tab); setStack([]); }, []);

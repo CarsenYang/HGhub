@@ -256,3 +256,17 @@
 .hpp-home-tools button.is-refreshing svg{animation:hpp-spin 1s linear infinite}
 .hpp-refresh-status{font-size:11px;color:var(--p-mut)}
 @keyframes hpp-spin{to{transform:rotate(360deg)}}
+
+/* Subscription actions need distinct affordances: refreshing is safe, cancelling is destructive. */
+.hpp-subscription .hpp-sub-refresh {
+  border: 1px solid color-mix(in srgb, var(--p-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--p-primary) 14%, transparent);
+  color: var(--p-primary);
+}
+.hpp-subscription .hpp-sub-refresh:hover { background: color-mix(in srgb, var(--p-primary) 22%, transparent); }
+.hpp-subscription .hpp-sub-remove {
+  border: 1px solid color-mix(in srgb, var(--p-danger) 55%, transparent);
+  background: transparent;
+  color: var(--p-danger);
+}
+.hpp-subscription .hpp-sub-remove:hover { background: color-mix(in srgb, var(--p-danger) 16%, transparent); }

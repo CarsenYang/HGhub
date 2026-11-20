@@ -1,13 +1,34 @@
 import { IPlayF } from "../icons";
 import { useEffect, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
-import { rememberMediaItems } from "./mediaMetadataCache";
+import { readMediaItem, rememberMediaItems } from "./mediaMetadataCache";
 import { pluginCommand, releaseMedia } from "./client";
 
 const ASSET_CACHE_TTL = 7 * 24 * 60 * 60_000;
 const ASSET_CACHE_MAX = 1000;
 const assetMemory = new Map<string, { urls: string[]; at: number }>();
 const ASSET_DB = "hpp-asset-cache", ASSET_STORE = "images";
+const ASSET_LITE_KEY = "hpp.assetCacheLite";
+const ASSET_LITE_LIMIT = 1_400_000;
+type LiteEntry = { urls: string[]; at: number };
+function readAssetLite(key: string): string[] | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(ASSET_LITE_KEY) || "{}") as Record<string, LiteEntry>;
+    const entry = all[key];
+    if (!entry || !Array.isArray(entry.urls) || typeof entry.at !== "number" || Date.now() - entry.at > ASSET_CACHE_TTL) return null;
+    return entry.urls;
+  } catch { return null; }
+}
+function writeAssetLite(key: string, urls: string[]) {
+  if (!urls.length || !urls.every(url => url.startsWith("data:"))) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(ASSET_LITE_KEY) || "{}") as Record<string, LiteEntry>;
+    all[key] = { urls, at: Date.now() };
+    let entries = Object.entries(all).filter(([, value]) => value && typeof value.at === "number" && Date.now() - value.at <= ASSET_CACHE_TTL).sort((a, b) => b[1].at - a[1].at);
+    while (entries.length && JSON.stringify(Object.fromEntries(entries)).length > ASSET_LITE_LIMIT) entries = entries.slice(0, -1);
+    localStorage.setItem(ASSET_LITE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch { /* localStorage is only a fast-start mirror */ }
+}
 let assetDb: Promise<IDBDatabase | null> | null = null;
 
 function openAssetDb(): Promise<IDBDatabase | null> {
@@ -47,6 +68,7 @@ async function readAssetCache(key: string): Promise<string[] | null> {
 async function writeAssetCache(key: string, urls: string[]) {
   if (!urls.length || !urls.every(url => url.startsWith("data:"))) return;
   const db = await openAssetDb(); if (!db) return;
+  writeAssetLite(key, urls);
   await new Promise<void>(resolve => {
     try {
       const tx = db.transaction(ASSET_STORE, "readwrite");
@@ -118,9 +140,12 @@ export async function fetchAssetUrls(pluginId: string, assets: ImageRef[], onRaw
   const encoded = JSON.stringify(assets), key = `${pluginId}|${encoded}`;
   const memory = assetMemory.get(key);
   if (memory && Date.now() - memory.at < ASSET_CACHE_TTL) return { urls: memory.urls, sessions: [] };
+  const lite = readAssetLite(key);
+  if (lite) { assetMemory.set(key, { urls: lite, at: Date.now() }); return { urls: lite, sessions: [] }; }
   const persisted = await readAssetCache(key);
   if (persisted) {
     assetMemory.set(key, { urls: persisted, at: Date.now() });
+    writeAssetLite(key, persisted);
     return { urls: persisted, sessions: [] };
   }
   const urls: string[] = [], rawUrls: string[] = [], sessions: string[] = [];
@@ -145,7 +170,8 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
   const key=`${pluginId}|${encoded}`;
   const [urls,setUrls]=useState<string[]>(() => {
     const cached=assetMemory.get(key);
-    return cached && Date.now()-cached.at<ASSET_CACHE_TTL ? cached.urls : [];
+    if(cached && Date.now()-cached.at<ASSET_CACHE_TTL)return cached.urls;
+    return readAssetLite(key) || [];
   });
   useEffect(()=>{
     let disposed=false;const sessions:string[]=[];
@@ -162,12 +188,21 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
     return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
   },[pluginId,encoded]);return urls;
 }
+function withCachedCovers(pluginId: string, items: MediaItem[]): MediaItem[] {
+  return items.map(item => {
+    if (item.cover || item.backdrop) return item;
+    const cached = readMediaItem(pluginId, item.id);
+    return cached?.cover || cached?.backdrop ? { ...item, cover: cached.cover, backdrop: cached.backdrop } : item;
+  });
+}
+
 export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
-  const assets=items.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);
+  const rows=withCachedCovers(pluginId,items);
+  const assets=rows.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);
   const urls=useAssetUrls(pluginId,assets);let n=0;
-  const metadataSignature=JSON.stringify(items.map(i=>[i.id,i.title,i.cover,i.backdrop]));
-  useEffect(()=>{ if(items.length) rememberMediaItems(pluginId,items); },[pluginId,metadataSignature]);
-  return <div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{items.map((item,index)=>{
+  const metadataSignature=JSON.stringify(rows.map(i=>[i.id,i.title,i.cover,i.backdrop]));
+  useEffect(()=>{ if(rows.length) rememberMediaItems(pluginId,rows); },[pluginId,metadataSignature]);
+  return <div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{rows.map((item,index)=>{
     const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
     return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{item.title.slice(0,2)}</span>}{item.badge&&<small>{item.badge}</small>}</div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
   })}</div>;
@@ -191,7 +226,10 @@ export function RowCard({ v, onOpen, cover }: { v: MediaItem; onOpen: () => void
 }
 
 
-export function MediaRow({pluginId,items,open}:{pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void}) {const urls=useAssetUrls(pluginId,items.flatMap(i=>i.cover?[i.cover]:[]));let index=0;return <>{items.map(item=><RowCard key={item.id} v={item} cover={item.cover?urls[index++]:undefined} onOpen={()=>open(item)}/>)}</>;}
+export function MediaRow({pluginId,items,open}:{pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void}) {
+  const rows=withCachedCovers(pluginId,items),urls=useAssetUrls(pluginId,rows.flatMap(i=>i.cover?[i.cover]:[]));let index=0;
+  return <>{rows.map(item=><RowCard key={item.id} v={item} cover={item.cover?urls[index++]:undefined} onOpen={()=>open(item)}/>)}</>;
+}
 
 
 export async function assetCacheStats(pluginId?: string) {
@@ -224,6 +262,12 @@ export async function assetCacheStats(pluginId?: string) {
 export async function clearAssetCache(pluginId?: string) {
   if (pluginId) { const prefix = `${pluginId}|`; for (const key of [...assetMemory.keys()]) if (key.startsWith(prefix)) assetMemory.delete(key); }
   else assetMemory.clear();
+  try {
+    const all = JSON.parse(localStorage.getItem(ASSET_LITE_KEY) || "{}") as Record<string, LiteEntry>;
+    if (pluginId) { const prefix = `${pluginId}|`; for (const key of Object.keys(all)) if (key.startsWith(prefix)) delete all[key]; }
+    else for (const key of Object.keys(all)) delete all[key];
+    localStorage.setItem(ASSET_LITE_KEY, JSON.stringify(all));
+  } catch { /* best-effort */ }
   const db = await openAssetDb(); if (!db) return;
   await new Promise<void>(resolve => {
     try {

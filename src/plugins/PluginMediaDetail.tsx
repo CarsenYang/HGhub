@@ -295,7 +295,8 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     else { setEpisode(null); if (old) setError("无法唯一对齐季集编号，请重新选集。"); }
   };
   const resume = entry?.lastProgress;
-  const cover = detail?.cover || entryItem?.cover;
+  const cachedCover = readMediaItem(plugin.meta.id, mediaId);
+  const cover = detail?.cover || entryItem?.cover || cachedCover?.cover || cachedCover?.backdrop;
   const poster = useAssetUrls(plugin.meta.id, cover ? [cover] : [])[0];
   const previousEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? 0)-1];
   const nextEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? -1)+1];

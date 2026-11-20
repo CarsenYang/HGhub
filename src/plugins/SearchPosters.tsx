@@ -1,7 +1,7 @@
 import { IHeartF, IPlayF } from "../icons";
 import { useAssetUrls } from "./MediaCards";
 import { useEffect } from "react";
-import { rememberMediaItems } from "./mediaMetadataCache";
+import { readMediaItem, rememberMediaItems } from "./mediaMetadataCache";
 import type { SearchHit } from "./searchModel";
 
 const count = (n: number) => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}万` : String(n);
@@ -9,11 +9,17 @@ type Poster = { hit: SearchHit; group: SearchHit[]; index: number };
 
 // Reuses the historical WaterfallCard presentation; each plugin prepares its own protected images in a batch.
 function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; posters: Poster[]; name: string; open: (group: SearchHit[]) => void }) {
-  const urls = useAssetUrls(pluginId, posters.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []));
-  const signature = JSON.stringify(posters.map(p => [p.hit.item.id, p.hit.item.cover, p.hit.item.backdrop]));
-  useEffect(() => { rememberMediaItems(pluginId, posters.map(p => p.hit.item)); }, [pluginId, signature]);
+  const rows = posters.map(p => {
+    const item = p.hit.item;
+    if (item.cover || item.backdrop) return p;
+    const cached = readMediaItem(pluginId, item.id);
+    return cached?.cover || cached?.backdrop ? { ...p, hit: { ...p.hit, item: { ...item, cover: cached.cover, backdrop: cached.backdrop } } } : p;
+  });
+  const urls = useAssetUrls(pluginId, rows.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []));
+  const signature = JSON.stringify(rows.map(p => [p.hit.item.id, p.hit.item.cover, p.hit.item.backdrop]));
+  useEffect(() => { rememberMediaItems(pluginId, rows.map(p => p.hit.item)); }, [pluginId, signature]);
   let imageIndex = 0;
-  return <>{posters.map(({ hit: { item: v }, group, index }) => {
+  return <>{rows.map(({ hit: { item: v }, group, index }) => {
     const cover = v.cover ? urls[imageIndex++] : undefined;
     const badge = v.badge || (v.status === "finished" ? "已完结" : v.episodeCount ? `更新至${v.episodeCount}集` : "");
     const plays = v.stats?.plays ?? v.stats?.hot;

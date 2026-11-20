@@ -3,13 +3,14 @@ use super::distribution::{Candidate, SubscriptionPreview};
 use super::*;
 use sha2::{Digest, Sha256};
 
-const DAY_MS: u64 = 24 * 60 * 60 * 1000;
-
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatePolicy {
     pub check_on_startup: bool,
     pub auto_install: bool,
+}
+impl Default for UpdatePolicy {
+    fn default() -> Self { Self { check_on_startup: true, auto_install: false } }
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,8 @@ struct Saved {
     checked: BTreeMap<String, u64>,
     items: BTreeMap<String, UpdateNotice>,
     checks: Vec<super::distribution::UpdateStatus>,
+    #[serde(default)]
+    startup_check_migrated: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,12 +70,17 @@ fn hash(bytes: &[u8]) -> String {
 impl Updater {
     pub(super) fn open(root: PathBuf) -> Result<Self> {
         let path = root.join("updates.json");
-        let data = if path.exists() {
-            serde_json::from_slice(&std::fs::read(path)?)
+        let mut data = if path.exists() {
+            serde_json::from_slice(&std::fs::read(&path)?)
                 .map_err(|_| PluginError::internal("插件更新记录损坏；原文件已保留"))?
         } else {
             Saved::default()
         };
+        if !data.startup_check_migrated {
+            data.policy.check_on_startup = true;
+            data.startup_check_migrated = true;
+            atomic_write(&path, &serde_json::to_vec(&data).unwrap())?;
+        }
         Ok(Self {
             root,
             data: Mutex::new(data),
@@ -115,18 +123,10 @@ impl Updater {
         id: &str,
         address: &str,
         now: u64,
-        automatic: bool,
+        _automatic: bool,
     ) -> Result<bool> {
         let key = serde_json::to_string(&(id, address)).unwrap();
         let mut data = self.data.lock().unwrap();
-        if automatic
-            && data
-                .checked
-                .get(&key)
-                .is_some_and(|last| now.saturating_sub(*last) < DAY_MS)
-        {
-            return Ok(false);
-        }
         let mut next = data.clone();
         next.checked.insert(key, now);
         atomic_write(
@@ -431,19 +431,11 @@ mod tests {
         assert!(updater
             .reserve("fixture.one", "https://list.example/index.json", 1000, true)
             .unwrap());
-        assert!(!updater
-            .reserve(
-                "fixture.one",
-                "https://list.example/index.json",
-                1000 + DAY_MS - 1,
-                true
-            )
-            .unwrap());
         assert!(updater
             .reserve(
                 "fixture.one",
                 "https://list.example/index.json",
-                1000 + 2 * DAY_MS,
+                1000 + 1,
                 true
             )
             .unwrap());
@@ -473,20 +465,11 @@ mod tests {
             "https://list.example/index.json"
         );
         assert_eq!(state.subscriptions[0].name, "虚构列表");
-        // A wall-clock rollback must not bypass a persisted automatic cooldown.
-        assert!(!updater
+        assert!(updater
             .reserve(
                 "fixture.one",
                 "https://list.example/index.json",
-                1000 + DAY_MS,
-                true
-            )
-            .unwrap());
-        assert!(!updater
-            .reserve(
-                "fixture.one",
-                "https://list.example/index.json",
-                1000 + 3 * DAY_MS - 1,
+                1000 + 2,
                 true
             )
             .unwrap());
@@ -494,15 +477,7 @@ mod tests {
             .reserve(
                 "fixture.one",
                 "https://list.example/index.json",
-                1000 + 3 * DAY_MS,
-                true
-            )
-            .unwrap());
-        assert!(updater
-            .reserve(
-                "fixture.one",
-                "https://list.example/index.json",
-                1000 + 3 * DAY_MS + 1,
+                1000 + 3,
                 false
             )
             .unwrap());
