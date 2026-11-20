@@ -110,8 +110,8 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
             const probes = await pluginCommand<{ id: string; latencyMs: number; ok: boolean }[]>("endpoint.probe", { id: plugin.meta.id, requestId: crypto.randomUUID() });
             if (!live) return;
             const fastest = probes.filter(probe => probe.ok).sort((a, b) => a.latencyMs - b.latencyMs)[0];
-            const video = document.querySelector("video");
-            if (fastest && fastest.id !== plugin.endpoint?.id && !(video && !video.paused)) {
+            const playerOpen = !!document.querySelector("video");
+            if (fastest && fastest.id !== plugin.endpoint?.id && !playerOpen) {
               await pluginCommand("endpoint.set", { id: plugin.meta.id, endpointId: fastest.id });
             }
           } catch { /* keep the current endpoint */ }

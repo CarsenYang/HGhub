@@ -336,3 +336,7 @@
 .hpp-download-episode small { color: var(--p-mut); font-size: 10px; }
 .hpp-download-episode progress { width: 54px; height: 3px; }
 .hpp-download-episode > .hpp-danger { border: 0; background: transparent; color: var(--p-danger); font-size: 11px; }
+.hpp-download-open { margin-left: auto; padding: 5px 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--p-primary) 45%, transparent); background: color-mix(in srgb, var(--p-primary) 12%, transparent); color: var(--p-primary); font-size: 11.5px; }
+.hpp-offline-episodes { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.hpp-offline-episodes button { padding: 7px 10px; border-radius: var(--r-sm); border: 1px solid var(--surface-border); background: var(--p-s2); color: var(--p-on); font-size: 12px; }
+.hpp-offline-episodes button[aria-pressed="true"] { background: var(--p-primary); color: var(--p-on-primary); }

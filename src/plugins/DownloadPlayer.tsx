@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Feed from "../components/Feed";
 import type { PreparedMedia } from "./client";
 import { pluginCommand, pluginError } from "./client";
@@ -12,7 +12,17 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
   const ordered = useMemo(() => [...items].filter(item => item.status === "done").sort((a, b) => (a.episodeIndex ?? Number.MAX_SAFE_INTEGER) - (b.episodeIndex ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt), [items]);
   const start = Math.max(0, ordered.findIndex(item => item.id === initialId));
   const [index, setIndex] = useState(start), [playback, setPlayback] = useState<DownloadPlayback | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true), [reloadKey, setReloadKey] = useState(0);
-  const item = ordered[index];
+  const item = ordered[index], lastProgress = useRef(Date.now()), playing = useRef(false), reloads = useRef(0);
+  useEffect(() => { lastProgress.current = Date.now(); }, [item?.id]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (playing.current && !loading && Date.now() - lastProgress.current > 20_000 && reloads.current < 3) {
+        reloads.current += 1; lastProgress.current = Date.now(); setReloadKey(value => value + 1);
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [loading]);
+  const episodesPanel = <div className="hpp-offline-episodes">{ordered.map((record, position) => <button key={record.id} aria-pressed={position === index} onClick={() => { reloads.current = 0; setIndex(position); }}>{record.episodeLabel || record.title}</button>)}</div>;
   useEffect(() => {
     let hiddenAt = 0;
     const onVisibility = () => {
@@ -44,6 +54,6 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
       onNextEpisode={index + 1 < ordered.length ? () => setIndex(index + 1) : undefined}
       onPreviousEpisode={index > 0 ? () => setIndex(index - 1) : undefined}
       onEnded={() => { if (index + 1 < ordered.length) setIndex(index + 1); }}
-      onPosition={() => {}} onFailure={() => setError("本地播放失败")} onPlaying={() => setError("")} onStopped={() => {}} />
+      onPosition={() => { lastProgress.current = Date.now(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; setReloadKey(value => value + 1); } }} onPlaying={() => { playing.current = true; setError(""); }} onStopped={() => { playing.current = false; }} panels={{ episodes: episodesPanel }} />
   </div>;
 }

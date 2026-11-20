@@ -75,27 +75,30 @@ function Application() {
   }, [top?.key, app.tab]);
   useEffect(() => {
     if (!isMobile || app.watching || app.fs) return;
-    let startY = 0, pulling = false, distance = 0, eligible = false;
+    let startY = 0, startX = 0, pulling = false, distance = 0, eligible = false;
+    const PULL_THRESHOLD = 110;
     const scroller = () => [...document.querySelectorAll<HTMLElement>(".hpp-scroll")].find(element => element.offsetParent !== null);
     const onStart = (event: TouchEvent) => {
       if (event.touches.length !== 1 || document.querySelector("dialog[open]")) return;
       const target = scroller();
       if (!target || target.scrollTop > 0) return;
-      startY = event.touches[0].clientY; distance = 0; pulling = true; eligible = true;
+      startY = event.touches[0].clientY; startX = event.touches[0].clientX; distance = 0; pulling = true; eligible = true;
     };
     const onMove = (event: TouchEvent) => {
       if (!pulling) return;
       const target = scroller();
       if (!target || target.scrollTop > 0) { pulling = false; setPullDistance(0); return; }
+      const dx = event.touches[0].clientX - startX;
       distance = event.touches[0].clientY - startY;
+      if (Math.abs(dx) > Math.abs(distance)) { pulling = false; setPullDistance(0); return; }
       if (distance <= 0) { setPullDistance(0); return; }
-      if (distance > 8 && event.cancelable) event.preventDefault();
+      if (distance > 12 && event.cancelable) event.preventDefault();
       setPullDistance(Math.min(80, distance));
     };
     const onEnd = () => {
       if (!pulling) return;
       pulling = false;
-      if (eligible && distance > 64 && !refreshing) {
+      if (eligible && distance > PULL_THRESHOLD && !refreshing) {
         setRefreshing(true); setPullDistance(0);
         clearPageCache(); clearCategoryTree();
         setRefreshEpoch(value => value + 1);
@@ -136,7 +139,7 @@ function Application() {
       {host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
       {pendingUpdates(host.updates).length>0&&!top&&<div className="hpp-global-updates" role="status"><span>{pendingUpdates(host.updates).length} 个插件有更新{host.updates.policy.autoInstall?"，将在播放结束后安装":""}</span><button onClick={()=>manage()}>查看插件更新</button></div>}
     </main></div>
-    {isMobile&&(pullDistance > 0 || refreshing) && <div className="hpp-pull-indicator" role="status">{refreshing ? "正在刷新…" : pullDistance > 64 ? "松开刷新" : "下拉刷新"}</div>}
+    {isMobile&&(pullDistance > 0 || refreshing) && <div className="hpp-pull-indicator" role="status">{refreshing ? "正在刷新…" : pullDistance > 110 ? "松开刷新" : "下拉刷新"}</div>}
     {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
     {adultHint && <div className="hpp-adult-hint" role="dialog" aria-modal="true" aria-labelledby="adult-hint-title"><div><h2 id="adult-hint-title">成人内容默认隐藏</h2><p>如需显示，请进入「设置 → 关于」，连续点击版本号 3 次，然后输入密码开启。</p><button onClick={() => { try { localStorage.setItem("hpp.adultHintShown", "1"); } catch { /* best-effort */ } setAdultHint(false); }}>知道了</button></div></div>}
     {app.platform==="windows"&&<ResizeHandles/>}

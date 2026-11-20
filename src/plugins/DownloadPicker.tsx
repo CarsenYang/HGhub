@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { Episode } from "./protocol";
 
 export default function DownloadPicker({ episodes, page, pageCount, onClose, onDownload, busy }: {
@@ -10,7 +11,7 @@ export default function DownloadPicker({ episodes, page, pageCount, onClose, onD
   const toggle = (id: string) => setSelected(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = () => setSelected(all ? new Set() : new Set(available.map(episode => episode.id)));
   const chosen = episodes.filter(episode => selected.has(episode.id) && !episode.locked);
-  return <div className="hpp-download-picker" role="dialog" aria-modal="true" aria-labelledby="download-picker-title">
+  return createPortal(<div className="hpp-download-picker" role="dialog" aria-modal="true" aria-labelledby="download-picker-title">
     <div>
       <header><h2 id="download-picker-title">下载选集</h2><button onClick={onClose} aria-label="关闭下载选集">×</button></header>
       <p>第 {page + 1} / {Math.max(1, pageCount)} 页 · 全选只选择本页剧集</p>
@@ -22,5 +23,5 @@ export default function DownloadPicker({ episodes, page, pageCount, onClose, onD
       </label>)}</div>
       <footer><button onClick={onClose} disabled={busy}>取消</button><button className="primary" disabled={busy || !chosen.length} onClick={() => onDownload(chosen)}>{busy ? "加入中…" : `下载所选（${chosen.length}）`}</button></footer>
     </div>
-  </div>;
+  </div>, document.body);
 }
