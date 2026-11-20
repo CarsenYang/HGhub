@@ -22,6 +22,14 @@ pub struct DownloadRecord {
     pub episode_id: String,
     pub playlist_id: Option<String>,
     pub title: String,
+    #[serde(default)]
+    pub media_title: String,
+    #[serde(default)]
+    pub episode_label: String,
+    #[serde(default)]
+    pub episode_index: Option<u64>,
+    #[serde(default)]
+    pub poster: Option<String>,
     pub status: String,
     pub done: usize,
     pub total: usize,
@@ -102,6 +110,10 @@ impl PluginManager {
             episode_id: episode_id.to_string(),
             playlist_id: p["playlistId"].as_str().map(String::from),
             title: p["title"].as_str().unwrap_or("未命名剧集").chars().take(200).collect(),
+            media_title: p["mediaTitle"].as_str().unwrap_or("").chars().take(200).collect(),
+            episode_label: p["episodeLabel"].as_str().unwrap_or("").chars().take(200).collect(),
+            episode_index: p["episodeIndex"].as_u64(),
+            poster: p["poster"].as_str().filter(|value| value.starts_with("data:image/") && value.len() <= 2 * 1024 * 1024).map(String::from),
             status: "queued".into(), done: 0, total: 0, bytes: 0,
             format: "hls".into(), root: 0, kinds: BTreeMap::new(), error: None,
             created_at: crate::store::now(),

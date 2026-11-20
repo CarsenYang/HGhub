@@ -321,3 +321,18 @@
 .hpp-download-picker footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; }
 .hpp-download-picker footer button { padding: 8px 12px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); background: var(--p-s2); color: var(--p-on); }
 .hpp-download-picker footer button.primary { background: var(--p-primary); color: var(--p-on-primary); }
+.hpp-download-groups { display: grid; gap: 10px; }
+.hpp-download-folder { border: 1px solid var(--surface-border); border-radius: var(--r-md); background: var(--p-s1); overflow: hidden; }
+.hpp-download-folder > summary { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; list-style: none; }
+.hpp-download-folder > summary::-webkit-details-marker { display: none; }
+.hpp-download-cover { width: 52px; height: 68px; flex: 0 0 52px; border-radius: var(--r-sm); overflow: hidden; background: var(--p-s3); display: grid; place-items: center; color: var(--p-mut); }
+.hpp-download-cover img { width: 100%; height: 100%; object-fit: cover; }
+.hpp-download-folder > summary strong { display: block; font-size: 14px; }
+.hpp-download-folder > summary small { display: block; margin-top: 4px; color: var(--p-mut); font-size: 11px; }
+.hpp-download-episodes-list { border-top: 1px solid var(--surface-border); padding: 4px 10px 10px; }
+.hpp-download-episode { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--p-on) 7%, transparent); }
+.hpp-download-episode > button:first-child { flex: 1; text-align: left; background: transparent; border: 0; color: var(--p-on); padding: 4px 0; }
+.hpp-download-episode > button:disabled { opacity: .45; }
+.hpp-download-episode small { color: var(--p-mut); font-size: 10px; }
+.hpp-download-episode progress { width: 54px; height: 3px; }
+.hpp-download-episode > .hpp-danger { border: 0; background: transparent; color: var(--p-danger); font-size: 11px; }
