@@ -294,6 +294,7 @@ impl PluginManager {
             let resource = session.resources.lock().unwrap().get(root).cloned()
                 .ok_or_else(|| PluginError::invalid("下载资源不存在"))?;
             let response = proxy_upstream(self, &session, &prepared.session_id, resource, Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+            if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载资源失败：HTTP {}", response.status().as_u16()))); }
             let data = to_bytes(response.into_body(), 512 * 1024 * 1024).await
                 .map_err(|_| PluginError::invalid("媒体文件过大，暂不支持下载"))?;
             tokio::fs::write(dir.join("0"), &data).await?;
@@ -307,6 +308,7 @@ impl PluginManager {
             for (index, resource) in snapshot.iter().enumerate() {
                 if resource.kind != "playlist" || !processed.insert(index) { continue; }
                 let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+                if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载清单失败：HTTP {}", response.status().as_u16()))); }
                 let data = to_bytes(response.into_body(), MAX_RESOURCE).await
                     .map_err(|_| PluginError::invalid("HLS 清单过大"))?;
                 let text = String::from_utf8(data.to_vec()).map_err(|_| PluginError::new("UPSTREAM_CHANGED", "HLS 清单不是 UTF-8"))?;
@@ -324,6 +326,7 @@ impl PluginManager {
         for (index, resource) in snapshot.iter().enumerate() {
             if processed.contains(&index) { continue; }
             let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+            if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载分片失败：HTTP {}", response.status().as_u16()))); }
             let data = to_bytes(response.into_body(), 64 * 1024 * 1024).await
                 .map_err(|_| PluginError::invalid("下载资源过大"))?;
             bytes += data.len() as u64;
