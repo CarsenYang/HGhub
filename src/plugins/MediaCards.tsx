@@ -1,7 +1,7 @@
 import { IPlayF } from "../icons";
 import { useEffect, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
-import { readMediaItem, rememberMediaItems } from "./mediaMetadataCache";
+import { readMediaItem, readMediaItemByTitle, rememberMediaItems } from "./mediaMetadataCache";
 import { pluginCommand, releaseMedia } from "./client";
 
 const ASSET_CACHE_TTL = 7 * 24 * 60 * 60_000;
@@ -191,8 +191,8 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
 function withCachedCovers(pluginId: string, items: MediaItem[]): MediaItem[] {
   return items.map(item => {
     if (item.cover || item.backdrop) return item;
-    const cached = readMediaItem(pluginId, item.id);
-    return cached?.cover || cached?.backdrop ? { ...item, cover: cached.cover, backdrop: cached.backdrop } : item;
+    const cached = readMediaItem(pluginId, item.id) ?? readMediaItemByTitle(pluginId, item.title, item.year, item.type);
+    return cached?.cover || cached?.backdrop ? { ...item, cover: item.cover ?? cached.cover, backdrop: item.backdrop ?? cached.backdrop } : item;
   });
 }
 

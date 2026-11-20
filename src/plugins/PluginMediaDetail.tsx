@@ -9,7 +9,7 @@ import PluginPlayer from "./PluginPlayer";
 import type { FeedPresentation } from "../components/Feed";
 import { useAssetUrls } from "./MediaCards";
 import type { Episode, MediaDetail, MediaItem, Page } from "./protocol";
-import { readMediaItem } from "./mediaMetadataCache";
+import { readMediaItem, readMediaItemByTitle } from "./mediaMetadataCache";
 import { Notice } from "./BrowsePages";
 import CommentsPanel from "./CommentsPanel";
 import MediaInteractions from "./MediaInteractions";
@@ -302,7 +302,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     else { setEpisode(null); if (old) setError("无法唯一对齐季集编号，请重新选集。"); }
   };
   const resume = entry?.lastProgress;
-  const cachedCover = readMediaItem(plugin.meta.id, mediaId);
+  const cachedCover = readMediaItem(plugin.meta.id, mediaId) ?? readMediaItemByTitle(plugin.meta.id, detail?.title || entryItem?.title || "", detail?.year ?? entryItem?.year, detail?.type ?? entryItem?.type);
   const cover = detail?.cover || entryItem?.cover || cachedCover?.cover || cachedCover?.backdrop;
   const poster = useAssetUrls(plugin.meta.id, cover ? [cover] : [])[0];
   const previousEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? 0)-1];

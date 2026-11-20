@@ -63,3 +63,22 @@ export function clearMediaMetadata(pluginId?: string) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch { /* best-effort */ }
 }
+
+
+export function readMediaItemByTitle(pluginId: string, title: string, year?: number, type?: string): MediaItem | null {
+  const normalized = title.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "").toLowerCase();
+  if (!normalized) return null;
+  const prefix = `${pluginId}:`, store = readStore(), now = Date.now();
+  let fallback: MediaItem | null = null;
+  for (const [key, entry] of Object.entries(store)) {
+    if (!key.startsWith(prefix) || now - entry.at > TTL) continue;
+    const item = entry.item;
+    if (!item || (item.cover === undefined && item.backdrop === undefined)) continue;
+    if (item.title.normalize("NFKC").replace(/[\p{P}\p{Z}\s]/gu, "").toLowerCase() !== normalized) continue;
+    if (year !== undefined && item.year !== undefined && year !== item.year) continue;
+    if (type && item.type && type !== item.type) continue;
+    if (year !== undefined && item.year === year) return item;
+    fallback ||= item;
+  }
+  return fallback;
+}
