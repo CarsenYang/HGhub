@@ -6,14 +6,14 @@ use crate::{
     PluginError, PluginManager, Result,
 };
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{Path, State},
     http::{HeaderMap, Method, Response, StatusCode},
     routing::get,
     Router,
 };
 use base64::Engine;
-use futures_util::StreamExt;
+use futures_util::{StreamExt, stream::unfold};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -27,17 +27,30 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+const MAX_CACHE_SEGMENT: usize = 16 * 1024 * 1024;
 static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+mod cache;
 mod preload;
-#[derive(Default)]
 pub struct MediaSessions {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     base: tokio::sync::OnceCell<String>,
     shutdown: CancellationToken,
     preload_gate: tokio::sync::Mutex<()>,
+    segment_cache: Arc<cache::SegmentCache>,
+}
+impl MediaSessions {
+    pub fn new(cache_dir: std::path::PathBuf) -> Self {
+        Self {
+            sessions: Default::default(),
+            base: Default::default(),
+            shutdown: Default::default(),
+            preload_gate: Default::default(),
+            segment_cache: Arc::new(cache::SegmentCache::new(cache_dir)),
+        }
+    }
 }
 struct Session {
     playback: AtomicBool,
@@ -721,6 +734,14 @@ async fn serve_resource(
             .unwrap()
     }))
 }
+fn segment_cache_key(r: &Resource) -> Option<String> {
+    if !matches!(r.kind.as_str(), "segment" | "key") || r.transforms.get(&r.kind).is_some_and(|value| !value.is_null()) {
+        return None;
+    }
+    let url = url::Url::parse(&r.url).ok()?;
+    let host = url.host_str()?;
+    Some(format!("{}\0{}\0{}://{}{}\0{}", r.provider, r.kind, url.scheme(), host, url.path(), r.headers))
+}
 async fn proxy(
     manager: &Arc<PluginManager>,
     session: &Arc<Session>,
@@ -729,6 +750,11 @@ async fn proxy(
     method: Method,
     incoming: HeaderMap,
 ) -> Result<Response<Body>> {
+    if let Some(key) = segment_cache_key(&r) {
+        if let Some(data) = manager.sessions.segment_cache.get(&key).await {
+            return bounded_response(data.to_vec(), "application/octet-stream", method, &incoming);
+        }
+    }
     if let Some(response) = preload::cached(manager, session, id, &r, &method, &incoming).await? {
         return Ok(response);
     }
@@ -800,10 +826,34 @@ async fn proxy_upstream(
             }
         }
         let cancel = session.cancel.clone();
-        let stream = upstream.bytes_stream();
+        let cache_key = segment_cache_key(&r);
         let body = if method == Method::HEAD {
             Body::empty()
+        } else if let Some(key) = cache_key.filter(|_| method == Method::GET && !incoming.contains_key("range") && status.is_success()) {
+            let cache = manager.sessions.segment_cache.clone();
+            let (sender, receiver) = tokio::sync::mpsc::channel::<std::result::Result<Bytes, axum::Error>>(8);
+            tokio::spawn(async move {
+                let mut data = Vec::new();
+                let mut cacheable = true;
+                let mut stream = upstream.bytes_stream();
+                while let Some(chunk) = stream.next().await {
+                    match chunk {
+                        Ok(bytes) => {
+                            if data.len() + bytes.len() <= MAX_CACHE_SEGMENT { data.extend_from_slice(&bytes); }
+                            else { cacheable = false; data.clear(); }
+                            if sender.send(Ok(bytes)).await.is_err() { return; }
+                        }
+                        Err(error) => { let _ = sender.send(Err(axum::Error::new(error))).await; return; }
+                    }
+                }
+                drop(sender);
+                if cacheable && !data.is_empty() { cache.put(&key, Bytes::from(data)).await; }
+            });
+            Body::from_stream(unfold(receiver, |mut receiver| async move {
+                receiver.recv().await.map(|item| (item, receiver))
+            }))
         } else {
+            let stream = upstream.bytes_stream();
             Body::from_stream(stream.take_until(cancel.cancelled_owned()))
         };
         return Ok(response.body(body).unwrap());

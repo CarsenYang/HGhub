@@ -123,6 +123,7 @@ impl PluginManager {
         let resolver_preferences = crate::resolver_preferences::ResolverPreferences::open(
             root.join("resolver-preferences.json"),
         )?;
+        let media_cache = root.join("media-cache");
         Ok(Self {
             media_capabilities: Default::default(),
             root,
@@ -136,7 +137,7 @@ impl PluginManager {
             updater,
             playback_gate: Default::default(),
             resolver_preferences,
-            sessions: Default::default(),
+            sessions: crate::media::MediaSessions::new(media_cache),
             library,
         })
     }
