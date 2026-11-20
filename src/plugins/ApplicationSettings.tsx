@@ -1,4 +1,5 @@
 import ProxySettings from "./ProxySettings";
+import AdultGateDialog from "./AdultGateDialog";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
 import { IBack, IChevR, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo } from "../icons";
 import type { ReactNode } from "react";
@@ -25,6 +26,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [cache, setCache] = useState<{ images: number; bytes: number; metadata: number; pages: number; trees: number } | null>(null);
   const [sourceCache, setSourceCache] = useState<Record<string, { images: number; bytes: number; metadata: number; pages: number }>>({});
   const [cacheBusy, setCacheBusy] = useState(false);
+  const [adultGateOpen, setAdultGateOpen] = useState(false);
   const precache = usePrecacheState();
   const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
   const loadCache = async () => {
@@ -66,6 +68,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
       </div>
     </div>
     <div className="flex-1 min-h-0 scroll-y px-4 pt-1 pb-10"><div className="max-w-[720px] mx-auto"><Notice error={error||app.error}/>
+      {adultGateOpen && <AdultGateDialog onClose={() => setAdultGateOpen(false)} onEnabled={() => { host.setPrefs({ mature: true }); setAdultGateOpen(false); }} />}
       <Section title="外观"><Setting icon={app.theme==="dark"?<IMoon size={16}/>:<ISun size={16}/>} title="深色外观" description="切换应用的深色与浅色外观"><Toggle label="深色外观" on={app.theme==="dark"} onChange={on=>app.setTheme(on?"dark":"light")}/></Setting></Section>
       <Section title="播放">
         <button className="w-full text-left" onClick={()=>setPicker(true)} aria-haspopup="dialog"><Setting icon={<IGrid size={16}/>} title="首页播放片源" description={host.prefs.homeMode==="all"?`全部片源 · ${available.length} 个`:host.prefs.homeMode==="single"?selected[0]?.meta.name||"尚未选择片源":`已选择 ${selected.length} 个片源`}><IChevR size={15}/></Setting></button>
@@ -77,7 +80,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         <Setting icon={<IRefresh size={16}/>} title="自动选择最快站点" description="探测同一插件内的站点线路，优先使用响应最快的站点"><Toggle label="自动选择最快站点" on={host.prefs.autoEndpointSpeed} onChange={autoEndpointSpeed=>host.setPrefs({autoEndpointSpeed})}/></Setting>
         <Setting icon={<IRefresh size={16}/>} title="启动时自动检查插件更新" description="每次启动时检查一次插件更新"><Toggle label="启动时自动检查插件更新" on={host.updates.policy.checkOnStartup} disabled={clearing} onChange={checkOnStartup=>void updatePolicy({checkOnStartup})}/></Setting>
         <Setting icon={<IGrid size={16}/>} title="自动安装插件更新" description="在当前播放结束后安装更高版本"><Toggle label="自动安装插件更新" on={host.updates.policy.autoInstall} disabled={clearing} onChange={autoInstall=>void updatePolicy({autoInstall})}/></Setting>
-        <Setting icon={<ILockF size={16}/>} title="显示成人内容" description="控制来源中的成人内容展示"><Toggle label="显示成人内容" on={host.prefs.mature} onChange={mature=>host.setPrefs({mature})}/></Setting>
+        <Setting icon={<ILockF size={16}/>} title="显示成人内容" description="控制来源中的成人内容展示"><Toggle label="显示成人内容" on={host.prefs.mature} onChange={mature=>{if(!mature){host.setPrefs({mature:false});return;}setAdultGateOpen(true);}}/></Setting>
       </Section>
       <Section title="本地数据"><Setting icon={<IHeart size={16}/>} title="我的片库" description={`${visibleLibrary.filter(e=>e.favorite).length} 部收藏 · ${visibleLibrary.filter(e=>e.lastProgress).length} 条观看记录`}/>
         <details className="px-3.5 py-3 hpp-resolver-preferences" aria-label="解析器站点偏好"><summary className="text-[12.5px] cursor-pointer">解析器站点偏好</summary><div className="mt-3 text-xs text-mut">

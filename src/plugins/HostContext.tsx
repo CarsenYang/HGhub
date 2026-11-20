@@ -21,7 +21,8 @@ function readPreferences(): Preferences {
     for (const key of ["homeMode", "searchMode"] as const) if (["all", "single", "multiple"].includes(raw[key])) p[key] = raw[key];
     for (const key of ["homeIds", "searchIds", "order", "hiddenHomeIds", "hiddenSections"] as const) if (Array.isArray(raw[key])) p[key] = [...new Set<string>(raw[key].filter((v: unknown) => typeof v === "string"))];
     if (raw.sectionOrder && typeof raw.sectionOrder === "object" && !Array.isArray(raw.sectionOrder)) p.sectionOrder = Object.fromEntries(Object.entries(raw.sectionOrder).filter(([,v]) => Array.isArray(v)).map(([id,v]) => [id, [...new Set((v as unknown[]).filter((id): id is string => typeof id === "string"))]]));
-    p.mature = raw.mature === true; p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.autoEndpointSpeed = raw.autoEndpointSpeed !== false; return p;
+    p.mature = false; // Adult visibility is session-only; every launch starts hidden.
+    p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.autoEndpointSpeed = raw.autoEndpointSpeed !== false; return p;
   } catch { return defaults; }
 }
 const Ctx = createContext<{
