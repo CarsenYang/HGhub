@@ -302,3 +302,8 @@
 .hpp-gate-recovery button { padding: 7px 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); background: var(--p-s3); color: var(--p-on); }
 .hpp-gate-note { font-size: 11.5px !important; }
 .hpp-gate-warning { color: var(--p-danger) !important; padding: 9px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--p-danger) 10%, transparent); }
+.hpp-adult-hint { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; padding: 22px; background: #0008; }
+.hpp-adult-hint > div { width: min(420px, 100%); padding: 20px; border-radius: var(--r-lg); background: var(--p-s1); color: var(--p-on); border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); box-shadow: 0 24px 90px #0008; }
+.hpp-adult-hint h2 { margin: 0 0 10px; font-size: 17px; }
+.hpp-adult-hint p { margin: 0; color: var(--p-mut); font-size: 13px; line-height: 1.7; }
+.hpp-adult-hint button { margin-top: 16px; padding: 8px 14px; border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); border-radius: var(--r-sm); background: var(--p-primary); color: var(--p-on-primary); }

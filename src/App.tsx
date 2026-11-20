@@ -29,6 +29,7 @@ export default function App() { return <HostProvider><Application/></HostProvide
 function Application() {
   const app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
   const [refreshEpoch,setRefreshEpoch]=useState(0),[pullDistance,setPullDistance]=useState(0),[refreshing,setRefreshing]=useState(false);
+  const [adultHint,setAdultHint]=useState(() => { try { return !localStorage.getItem("hpp.adultHintShown"); } catch { return false; } });
   const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
   useEffect(()=>{
     if(localStorage.getItem("hpp.precacheAuto")==="0")return;
@@ -137,6 +138,7 @@ function Application() {
     </main></div>
     {isMobile&&(pullDistance > 0 || refreshing) && <div className="hpp-pull-indicator" role="status">{refreshing ? "正在刷新…" : pullDistance > 64 ? "松开刷新" : "下拉刷新"}</div>}
     {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
+    {adultHint && <div className="hpp-adult-hint" role="dialog" aria-modal="true" aria-labelledby="adult-hint-title"><div><h2 id="adult-hint-title">成人内容默认隐藏</h2><p>如需显示，请进入「设置 → 关于」，连续点击版本号 3 次，然后输入密码开启。</p><button onClick={() => { try { localStorage.setItem("hpp.adultHintShown", "1"); } catch { /* best-effort */ } setAdultHint(false); }}>知道了</button></div></div>}
     {app.platform==="windows"&&<ResizeHandles/>}
   </div>;
 }

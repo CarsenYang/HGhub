@@ -28,6 +28,13 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [sourceCache, setSourceCache] = useState<Record<string, { images: number; bytes: number; metadata: number; pages: number }>>({});
   const [cacheBusy, setCacheBusy] = useState(false);
   const [adultGateOpen, setAdultGateOpen] = useState(false);
+  const versionTaps = useRef(0), versionTapTimer = useRef<number | undefined>(undefined);
+  const tapVersion = () => {
+    window.clearTimeout(versionTapTimer.current);
+    versionTaps.current += 1;
+    if (versionTaps.current >= 3) { versionTaps.current = 0; setAdultGateOpen(true); return; }
+    versionTapTimer.current = window.setTimeout(() => { versionTaps.current = 0; }, 700);
+  };
   const [timings, setTimings] = useState(() => readPlaybackTimings());
   const precache = usePrecacheState();
   const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
@@ -82,7 +89,6 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         <Setting icon={<IRefresh size={16}/>} title="自动选择最快站点" description="探测同一插件内的站点线路，优先使用响应最快的站点"><Toggle label="自动选择最快站点" on={host.prefs.autoEndpointSpeed} onChange={autoEndpointSpeed=>host.setPrefs({autoEndpointSpeed})}/></Setting>
         <Setting icon={<IRefresh size={16}/>} title="启动时自动检查插件更新" description="每次启动时检查一次插件更新"><Toggle label="启动时自动检查插件更新" on={host.updates.policy.checkOnStartup} disabled={clearing} onChange={checkOnStartup=>void updatePolicy({checkOnStartup})}/></Setting>
         <Setting icon={<IGrid size={16}/>} title="自动安装插件更新" description="在当前播放结束后安装更高版本"><Toggle label="自动安装插件更新" on={host.updates.policy.autoInstall} disabled={clearing} onChange={autoInstall=>void updatePolicy({autoInstall})}/></Setting>
-        <Setting icon={<ILockF size={16}/>} title="显示成人内容" description="控制来源中的成人内容展示"><Toggle label="显示成人内容" on={host.prefs.mature} onChange={mature=>{if(!mature){host.setPrefs({mature:false});return;}setAdultGateOpen(true);}}/></Setting>
       </Section>
       <Section title="本地数据"><Setting icon={<IHeart size={16}/>} title="我的片库" description={`${visibleLibrary.filter(e=>e.favorite).length} 部收藏 · ${visibleLibrary.filter(e=>e.lastProgress).length} 条观看记录`}/>
         <details className="px-3.5 py-3 hpp-resolver-preferences" aria-label="解析器站点偏好"><summary className="text-[12.5px] cursor-pointer">解析器站点偏好</summary><div className="mt-3 text-xs text-mut">
@@ -122,7 +128,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         </Setting>
       </Section>
       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
-      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
+      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器" onTitleClick={tapVersion}>{host.prefs.mature && <button onClick={() => host.setPrefs({ mature: false })}>关闭成人内容</button>}</Setting><AppUpdateSetting/></Section>
     </div></div>
     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
   </div>;
@@ -174,4 +180,4 @@ function AppUpdateSetting() {
 
 // Reused Settings row/section structure from 5f88442.
 function Section({title,children}:{title:string;children:ReactNode}) {return <><h2 className="text-[10.5px] font-semibold text-dim tracking-wide px-1 mt-4 mb-1.5">{title}</h2><section className="rounded-(--r-md) bg-s2 divide-y divide-s3">{children}</section></>;}
-function Setting({icon,title,description,children}:{icon:ReactNode;title:string;description:ReactNode;children?:ReactNode}) {return <div className="flex items-center gap-3 px-3.5 py-3"><span className="shrink-0 w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary">{icon}</span><div className="flex-1 min-w-0"><div className="text-[12.5px] text-on">{title}</div><div className="text-[10.5px] text-mut">{description}</div></div><div className="shrink-0 flex">{children}</div></div>;}
+function Setting({icon,title,description,children,onTitleClick}:{icon:ReactNode;title:string;description:ReactNode;children?:ReactNode;onTitleClick?:()=>void}) {return <div className="flex items-center gap-3 px-3.5 py-3"><span className="shrink-0 w-8 h-8 rounded-full bg-s3 flex items-center justify-center text-primary">{icon}</span><div className="flex-1 min-w-0"><div className="text-[12.5px] text-on">{onTitleClick ? <button type="button" className="text-left select-none" onClick={onTitleClick}>{title}</button> : title}</div><div className="text-[10.5px] text-mut">{description}</div></div><div className="shrink-0 flex">{children}</div></div>;}
