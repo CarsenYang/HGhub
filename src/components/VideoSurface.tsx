@@ -61,9 +61,23 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     const visibility=()=>{if(document.hidden){resume=!v.paused;v.pause();hls.current?.stopLoad();}else if(resume){resume=false;if(latest.current.active){hls.current?.startLoad(v.currentTime);play();}}};
     v.muted=p.muted;v.volume=p.volume;v.playbackRate=p.rate;
     v.addEventListener("loadedmetadata",metadata);v.addEventListener("error",fail);v.addEventListener("playing",playing);v.addEventListener("pause",paused);document.addEventListener("visibilitychange",visibility);
-    if(p.media.format==="hls"&&hlsPlaybackPath(v)==="mse"){
-      const engine=new Hls({enableWorker:true,workerPath,autoStartLoad:p.active&&!document.hidden,startPosition:Math.max(0,p.position),backBufferLength:30,interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false});
+    const hlsPath = p.media.format === "hls" ? hlsPlaybackPath(v) : "native";
+    playbackTiming(p.media.sessionId, `path:${hlsPath}`);
+    if(p.media.format==="hls"&&hlsPath==="mse"){
+      const engine=new Hls({
+        enableWorker:true,workerPath,autoStartLoad:p.active&&!document.hidden,startPosition:Math.max(0,p.position),
+        backBufferLength:30,
+        // Start with a smaller window: 5 MB segments otherwise make hls.js fetch
+        // several complete fragments before the first frame.
+        maxBufferLength:8,maxMaxBufferLength:20,maxBufferSize:16*1024*1024,
+        maxStarvationDelay:4,maxLoadingDelay:4,
+        interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false,
+      });
       hls.current=engine;engine.loadSource(p.media.url);engine.attachMedia(v);
+      engine.on(Hls.Events.MANIFEST_PARSED,()=>playbackTiming(p.media.sessionId,'manifest-parsed',started));
+      engine.on(Hls.Events.LEVEL_LOADED,()=>playbackTiming(p.media.sessionId,'level-loaded',started));
+      engine.on(Hls.Events.FRAG_LOADED,(_,data)=>playbackTiming(p.media.sessionId,`frag-loaded:${data.frag.sn}`,started));
+      engine.on(Hls.Events.FRAG_BUFFERED,(_,data)=>playbackTiming(p.media.sessionId,`frag-buffered:${data.frag.sn}`,started));
       engine.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)fail();});
     }else v.src=p.media.url;
     playbackTiming(p.media.sessionId,'media-load');

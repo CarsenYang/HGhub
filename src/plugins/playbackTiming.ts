@@ -9,3 +9,5 @@ export function playbackTiming(sessionId: string, phase: string, started?: numbe
   if (import.meta.env.DEV) console.debug('[playback]', value);
 }
 export function readPlaybackTimings() { return timings.slice(); }
+
+export function clearPlaybackTimings() { timings.length = 0; }

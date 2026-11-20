@@ -14,6 +14,7 @@ import { BrowseFrame, Notice, categoryTreeStats, clearCategoryTree } from "./Bro
 import { assetCacheStats, clearAssetCache } from "./MediaCards";
 import { clearMediaMetadata, mediaMetadataStats } from "./mediaMetadataCache";
 import { clearPageCache, pageCacheStats } from "./usePagedPlugin";
+import { clearPlaybackTimings, readPlaybackTimings } from "./playbackTiming";
 import { pausePrecache, resumePrecache, startPrecache, usePrecacheState } from "./cacheEngine";
 import { pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
@@ -27,6 +28,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [sourceCache, setSourceCache] = useState<Record<string, { images: number; bytes: number; metadata: number; pages: number }>>({});
   const [cacheBusy, setCacheBusy] = useState(false);
   const [adultGateOpen, setAdultGateOpen] = useState(false);
+  const [timings, setTimings] = useState(() => readPlaybackTimings());
   const precache = usePrecacheState();
   const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
   const loadCache = async () => {
@@ -95,6 +97,17 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
           </button>
         </Setting>
         {precache.running && <progress max={Math.max(1, precache.total)} value={precache.done} style={{ width: "100%" }} />}
+      </Section>
+
+      <Section title="播放诊断">
+        <details className="px-3.5 py-3 hpp-playback-diagnostics" aria-label="播放诊断">
+          <summary className="text-[12.5px] cursor-pointer">最近播放计时</summary>
+          <div className="mt-3 flex gap-2"><button onClick={() => setTimings(readPlaybackTimings())}>刷新</button><button onClick={() => { clearPlaybackTimings(); setTimings([]); }}>清空</button></div>
+          <ol className="mt-2 text-[11px] text-mut">
+            {timings.slice(-30).map((timing, index) => <li key={`${timing.at}-${index}`}>{timing.phase}{timing.elapsedMs !== undefined ? ` · ${timing.elapsedMs} ms` : ""}</li>)}
+            {!timings.length && <li>暂无记录；播放一次后回来查看。</li>}
+          </ol>
+        </details>
       </Section>
 
       <Section title="缓存与元数据">
