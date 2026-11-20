@@ -307,3 +307,17 @@
 .hpp-adult-hint h2 { margin: 0 0 10px; font-size: 17px; }
 .hpp-adult-hint p { margin: 0; color: var(--p-mut); font-size: 13px; line-height: 1.7; }
 .hpp-adult-hint button { margin-top: 16px; padding: 8px 14px; border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); border-radius: var(--r-sm); background: var(--p-primary); color: var(--p-on-primary); }
+.hpp-download-picker { position: fixed; inset: 0; z-index: 140; display: grid; place-items: center; padding: 20px; background: #0008; }
+.hpp-download-picker > div { width: min(460px, 100%); max-height: 80vh; display: flex; flex-direction: column; padding: 18px; border-radius: var(--r-lg); background: var(--p-s1); color: var(--p-on); border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); box-shadow: 0 24px 90px #0008; }
+.hpp-download-picker header { display: flex; align-items: center; justify-content: space-between; }
+.hpp-download-picker h2 { margin: 0; font-size: 17px; }
+.hpp-download-picker header button { border: 0; background: transparent; color: var(--p-mut); font-size: 24px; line-height: 1; }
+.hpp-download-picker > div > p { margin: 8px 0; color: var(--p-mut); font-size: 12px; }
+.hpp-download-all { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--p-on) 10%, transparent); font-size: 12.5px; }
+.hpp-download-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 4px; overflow: auto; padding: 8px 0; flex: 1; min-height: 100px; }
+.hpp-download-episodes label { display: flex; align-items: center; gap: 7px; padding: 7px; border-radius: var(--r-sm); background: var(--p-s2); font-size: 12px; }
+.hpp-download-episodes label.locked { opacity: .45; }
+.hpp-download-episodes small { display: block; color: var(--p-dim); font-size: 9px; }
+.hpp-download-picker footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; }
+.hpp-download-picker footer button { padding: 8px 12px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--p-on) 12%, transparent); background: var(--p-s2); color: var(--p-on); }
+.hpp-download-picker footer button.primary { background: var(--p-primary); color: var(--p-on-primary); }
