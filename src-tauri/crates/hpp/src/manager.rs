@@ -65,7 +65,7 @@ pub struct PluginInfo {
     pub revision: String,
 }
 pub struct PluginManager {
-    media_capabilities: Mutex<crate::capabilities::MediaCapabilities>,
+    pub(crate) media_capabilities: Mutex<crate::capabilities::MediaCapabilities>,
     root: PathBuf,
     document_reader: Option<Arc<dyn DocumentReader>>,
     web_login: Option<Arc<dyn crate::web_login::WebLoginProvider>>,
@@ -78,6 +78,7 @@ pub struct PluginManager {
     pub(crate) playback_gate: tokio::sync::RwLock<()>,
     pub(crate) resolver_preferences: crate::resolver_preferences::ResolverPreferences,
     pub sessions: crate::media::MediaSessions,
+    pub downloads: crate::downloads::Downloads,
     pub library: crate::library::Library,
 }
 impl PluginManager {
@@ -124,6 +125,7 @@ impl PluginManager {
             root.join("resolver-preferences.json"),
         )?;
         let media_cache = root.join("media-cache");
+        let downloads = crate::downloads::Downloads::open(root.join("downloads"))?;
         Ok(Self {
             media_capabilities: Default::default(),
             root,
@@ -138,6 +140,7 @@ impl PluginManager {
             playback_gate: Default::default(),
             resolver_preferences,
             sessions: crate::media::MediaSessions::new(media_cache),
+            downloads,
             library,
         })
     }

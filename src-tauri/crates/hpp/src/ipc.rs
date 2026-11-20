@@ -181,6 +181,10 @@ pub async fn dispatch(
                 .endpoint_probe(text(p, "id")?, text(p, "requestId")?.into())
                 .await?
         }
+        "downloads.start" => manager.start_download(p.clone()).await?,
+        "downloads.list" => manager.downloads(),
+        "downloads.play" => manager.download_play(text(p, "id")?).await?,
+        "downloads.remove" => { manager.remove_download(text(p, "id")?)?; Value::Null }
         "endpoint.set" => json!(
             manager
                 .endpoint_set(text(p, "id")?, text(p, "endpointId")?)

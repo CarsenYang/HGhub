@@ -6,7 +6,7 @@ use crate::{
     PluginError, PluginManager, Result,
 };
 use axum::{
-    body::{Body, Bytes},
+    body::{to_bytes, Body, Bytes},
     extract::{Path, State},
     http::{HeaderMap, Method, Response, StatusCode},
     routing::get,
@@ -158,6 +158,10 @@ impl MediaSessions {
                         "/hpp/:session/:resource",
                         get(serve_resource).head(serve_resource).options(preflight),
                     )
+                    .route(
+                        "/offline/:id/:index",
+                        get(serve_offline).head(serve_offline).options(preflight),
+                    )
                     .with_state(weak);
                 tokio::spawn(async move {
                     let _ = axum::serve(listener, router)
@@ -279,6 +283,56 @@ fn matches(pattern: &str, value: &str) -> bool {
     }
 }
 impl PluginManager {
+    pub(crate) async fn export_media(self: &Arc<PluginManager>, prepared: &PreparedMedia, dir: &std::path::Path, id: &str) -> Result<(usize, usize, u64, BTreeMap<String, String>)> {
+        tokio::fs::create_dir_all(dir).await?;
+        let session = self.sessions.sessions.lock().unwrap().get(&prepared.session_id).cloned()
+            .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体会话已释放"))?;
+        let root = prepared.url.rsplit('/').next().and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
+        let base = self.sessions.base.get().cloned().unwrap_or_default();
+        let mut kinds = BTreeMap::new();
+        if prepared.format != "hls" {
+            let resource = session.resources.lock().unwrap().get(root).cloned()
+                .ok_or_else(|| PluginError::invalid("下载资源不存在"))?;
+            let response = proxy_upstream(self, &session, &prepared.session_id, resource, Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+            let data = to_bytes(response.into_body(), 512 * 1024 * 1024).await
+                .map_err(|_| PluginError::invalid("媒体文件过大，暂不支持下载"))?;
+            tokio::fs::write(dir.join("0"), &data).await?;
+            self.downloads.update(id, |record| { record.total = 1; record.done = 1; record.bytes = data.len() as u64; }).ok();
+            return Ok((0, 1, data.len() as u64, BTreeMap::from([("0".into(), "media".into())])));
+        }
+        let mut processed = std::collections::HashSet::new();
+        loop {
+            let snapshot = session.resources.lock().unwrap().clone();
+            let mut added = false;
+            for (index, resource) in snapshot.iter().enumerate() {
+                if resource.kind != "playlist" || !processed.insert(index) { continue; }
+                let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+                let data = to_bytes(response.into_body(), MAX_RESOURCE).await
+                    .map_err(|_| PluginError::invalid("HLS 清单过大"))?;
+                let text = String::from_utf8(data.to_vec()).map_err(|_| PluginError::new("UPSTREAM_CHANGED", "HLS 清单不是 UTF-8"))?;
+                let text = text.replace(&format!("{base}/hpp/{}/", prepared.session_id), &format!("/offline/{id}/"));
+                tokio::fs::write(dir.join(index.to_string()), text).await?;
+                kinds.insert(index.to_string(), "playlist".into());
+                self.downloads.update(id, |record| { record.total = snapshot.len(); record.done += 1; record.bytes += data.len() as u64; }).ok();
+                added = true;
+            }
+            if !added { break; }
+        }
+        let snapshot = session.resources.lock().unwrap().clone();
+        let total = snapshot.len();
+        let mut bytes = 0u64;
+        for (index, resource) in snapshot.iter().enumerate() {
+            if processed.contains(&index) { continue; }
+            let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+            let data = to_bytes(response.into_body(), 64 * 1024 * 1024).await
+                .map_err(|_| PluginError::invalid("下载资源过大"))?;
+            bytes += data.len() as u64;
+            tokio::fs::write(dir.join(index.to_string()), &data).await?;
+            kinds.insert(index.to_string(), resource.kind.clone());
+            self.downloads.update(id, |record| { record.total = snapshot.len(); record.done += 1; record.bytes += data.len() as u64; }).ok();
+        }
+        Ok((root, total, bytes, kinds))
+    }
     pub async fn prepare_assets(
         self: &Arc<Self>,
         plugin_id: &str,
@@ -659,6 +713,30 @@ fn cors(mut r: Response<Body>) -> Response<Body> {
             .insert(k, axum::http::HeaderValue::from_static(v));
     }
     r
+}
+async fn serve_offline(
+    Path((id, index)): Path<(String, String)>,
+    State(manager): State<Weak<PluginManager>>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let result = async {
+        let manager = manager.upgrade().ok_or_else(|| PluginError::new("NOT_FOUND", "应用正在关闭"))?;
+        let record = manager.downloads.record(&id).ok_or_else(|| PluginError::new("NOT_FOUND", "下载不存在"))?;
+        if record.status != "done" { return Err(PluginError::invalid("下载尚未完成")); }
+        let kind = record.kinds.get(&index).ok_or_else(|| PluginError::invalid("离线下标无效"))?;
+        let path = manager.downloads.dir(&id).join(&index);
+        let data = tokio::fs::read(path).await?;
+        let content_type = match kind.as_str() {
+            "playlist" => "application/vnd.apple.mpegurl",
+            "segment" => "video/mp2t",
+            "key" => "application/octet-stream",
+            "media" | "map" => "video/mp4",
+            _ => "application/octet-stream",
+        };
+        bounded_response(data, content_type, method, &headers)
+    }.await;
+    cors(result.unwrap_or_else(|error| Response::builder().status(404).body(Body::from(error.message)).unwrap()))
 }
 async fn serve_resource(
     State(weak): State<Weak<PluginManager>>,

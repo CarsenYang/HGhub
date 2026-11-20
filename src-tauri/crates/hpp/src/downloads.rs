@@ -1,0 +1,164 @@
+//! Offline episode downloads. Files live under the app data downloads directory.
+use super::*;
+use crate::media::PlaybackSelection;
+use crate::{PluginError, PluginManager, Result};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
+    p[key].as_str().filter(|value| !value.is_empty()).ok_or_else(|| PluginError::invalid(format!("缺少 {key}")))
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadRecord {
+    pub id: String,
+    pub plugin_id: String,
+    pub media_id: String,
+    pub episode_id: String,
+    pub playlist_id: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub done: usize,
+    pub total: usize,
+    pub bytes: u64,
+    pub format: String,
+    pub root: usize,
+    pub kinds: BTreeMap<String, String>,
+    pub error: Option<String>,
+    pub created_at: u64,
+}
+
+pub struct Downloads {
+    root: PathBuf,
+    records: Mutex<BTreeMap<String, DownloadRecord>>,
+    work: tokio::sync::Mutex<()>,
+}
+impl Downloads {
+    pub fn open(root: PathBuf) -> Result<Self> {
+        std::fs::create_dir_all(&root)?;
+        let path = root.join("downloads.json");
+        let mut records: BTreeMap<String, DownloadRecord> = if path.exists() {
+            serde_json::from_slice(&std::fs::read(&path)?).unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
+        for record in records.values_mut() {
+            if matches!(record.status.as_str(), "queued" | "downloading") {
+                record.status = "failed".into();
+                record.error = Some("下载被中断，可重新下载".into());
+            }
+        }
+        Ok(Self { root, records: Mutex::new(records), work: Default::default() })
+    }
+    fn save(&self, records: &BTreeMap<String, DownloadRecord>) -> Result<()> {
+        let bytes = serde_json::to_vec(records).map_err(|_| PluginError::internal("下载记录序列化失败"))?;
+        crate::store::atomic_write(&self.root.join("downloads.json"), &bytes)?;
+        Ok(())
+    }
+    pub fn list(&self) -> Vec<DownloadRecord> {
+        let mut values: Vec<_> = self.records.lock().unwrap().values().cloned().collect();
+        values.sort_by_key(|record| std::cmp::Reverse(record.created_at));
+        values
+    }
+    pub(super) fn record(&self, id: &str) -> Option<DownloadRecord> { self.get(id) }
+    fn get(&self, id: &str) -> Option<DownloadRecord> {
+        self.records.lock().unwrap().get(id).cloned()
+    }
+    fn insert(&self, record: DownloadRecord) -> Result<()> {
+        let mut records = self.records.lock().unwrap();
+        records.insert(record.id.clone(), record);
+        self.save(&records)
+    }
+    pub(super) fn update(&self, id: &str, change: impl FnOnce(&mut DownloadRecord)) -> Result<()> {
+        let mut records = self.records.lock().unwrap();
+        if let Some(record) = records.get_mut(id) { change(record); self.save(&records)?; }
+        Ok(())
+    }
+    pub fn dir(&self, id: &str) -> PathBuf { self.root.join(id) }
+    pub(super) fn remove(&self, id: &str) -> Result<()> {
+        let mut records = self.records.lock().unwrap();
+        if records.remove(id).is_some() {
+            self.save(&records)?;
+            let _ = std::fs::remove_dir_all(self.dir(id));
+        }
+        Ok(())
+    }
+}
+
+impl PluginManager {
+    pub async fn start_download(self: &Arc<Self>, p: Value) -> Result<Value> {
+        let plugin_id = text(&p, "pluginId")?;
+        let media_id = text(&p, "mediaId")?;
+        let episode_id = text(&p, "episodeId")?;
+        let record = DownloadRecord {
+            id: uuid::Uuid::new_v4().to_string(),
+            plugin_id: plugin_id.to_string(),
+            media_id: media_id.to_string(),
+            episode_id: episode_id.to_string(),
+            playlist_id: p["playlistId"].as_str().map(String::from),
+            title: p["title"].as_str().unwrap_or("未命名剧集").chars().take(200).collect(),
+            status: "queued".into(), done: 0, total: 0, bytes: 0,
+            format: "hls".into(), root: 0, kinds: BTreeMap::new(), error: None,
+            created_at: crate::store::now(),
+        };
+        std::fs::create_dir_all(self.downloads.dir(&record.id))?;
+        self.downloads.insert(record.clone())?;
+        let id = record.id.clone();
+        let manager = self.clone();
+        let request_id = uuid::Uuid::new_v4().to_string();
+        tokio::spawn(async move {
+            let _gate = manager.downloads.work.lock().await;
+            manager.downloads.update(&id, |record| { record.status = "downloading".into(); }).ok();
+            let result = manager.perform_download(&id, request_id).await;
+            match result {
+                Ok(()) => manager.downloads.update(&id, |record| { record.status = "done".into(); record.error = None; }).ok(),
+                Err(error) => manager.downloads.update(&id, |record| { record.status = "failed".into(); record.error = Some(error.message); }).ok(),
+            }
+        });
+        Ok(serde_json::to_value(record).unwrap())
+    }
+    async fn perform_download(self: &Arc<Self>, id: &str, request_id: String) -> Result<()> {
+        let record = self.downloads.get(id).ok_or_else(|| PluginError::new("NOT_FOUND", "下载记录不存在"))?;
+        let codecs = self.media_capabilities.lock().unwrap().codecs.clone();
+        let mut args = json!({
+            "mediaId": record.media_id,
+            "episodeId": record.episode_id,
+            "reason": "play",
+            "codecs": codecs,
+        });
+        if let Some(playlist) = &record.playlist_id { args["playlistId"] = json!(playlist); }
+        let selection = PlaybackSelection {
+            stream_index: 0,
+            ..Default::default()
+        };
+        let prepared = self.prepare_media_selected(&record.plugin_id, args, selection, request_id).await?;
+        self.downloads.update(id, |record| { record.format = prepared.format.clone(); })?;
+        let dir = self.downloads.dir(id);
+        let result = self.export_media(&prepared, &dir, id).await;
+        self.sessions.release(&prepared.session_id);
+        let (root, total, bytes, kinds) = result?;
+        self.downloads.update(id, |record| {
+            record.root = root; record.total = total; record.done = total; record.bytes = bytes; record.kinds = kinds;
+        })?;
+        Ok(())
+    }
+    pub async fn download_play(self: &Arc<Self>, id: &str) -> Result<Value> {
+        let record = self.downloads.get(id).ok_or_else(|| PluginError::new("NOT_FOUND", "下载不存在"))?;
+        if record.status != "done" { return Err(PluginError::invalid("下载尚未完成")); }
+        let base = crate::media::MediaSessions::start(self).await?;
+        Ok(json!({
+            "id": record.id.clone(),
+            "url": format!("{base}/offline/{id}/{}", record.root),
+            "format": record.format,
+            "title": record.title,
+            "pluginId": record.plugin_id,
+        }))
+    }
+    pub fn downloads(&self) -> Value { json!(self.downloads.list()) }
+    pub fn remove_download(&self, id: &str) -> Result<()> { self.downloads.remove(id) }
+}
