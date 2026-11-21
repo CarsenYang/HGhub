@@ -309,6 +309,7 @@ impl PluginManager {
             let mut added = false;
             for (index, resource) in snapshot.iter().enumerate() {
                 if resource.kind != "playlist" || !processed.insert(index) { continue; }
+                if !self.downloads.wait_if_paused(id).await { return Err(PluginError::cancelled()); }
                 let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
                 if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载清单失败：HTTP {}", response.status().as_u16()))); }
                 content_types.insert(index.to_string(), response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/vnd.apple.mpegurl").to_string());
@@ -325,18 +326,34 @@ impl PluginManager {
         }
         let snapshot = session.resources.lock().unwrap().clone();
         let total = snapshot.len();
+        let concurrency = self.downloads.concurrency().clamp(1, 10);
+        let pending: Vec<_> = snapshot.iter().enumerate().filter(|(index, _)| !processed.contains(index)).map(|(index, resource)| (index, resource.clone())).collect();
+        let manager = self.clone();
+        let session = session.clone();
+        let download_id = id.to_string();
+        let output = dir.to_path_buf();
+        let results = futures_util::stream::iter(pending.into_iter().map(|(index, resource)| {
+            let manager = manager.clone();
+            let session = session.clone();
+            let download_id = download_id.clone();
+            let output = output.clone();
+            async move {
+                if !manager.downloads.wait_if_paused(&download_id).await { return Err(PluginError::cancelled()); }
+                let response = proxy_upstream(&manager, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
+                if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载分片失败：HTTP {}", response.status().as_u16()))); }
+                let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+                let data = to_bytes(response.into_body(), 64 * 1024 * 1024).await.map_err(|_| PluginError::invalid("下载分片过大"))?;
+                tokio::fs::write(output.join(index.to_string()), &data).await?;
+                manager.downloads.update(&download_id, |record| { record.total = total; record.done += 1; record.bytes += data.len() as u64; }).ok();
+                Ok((index, resource.kind.clone(), content_type, data.len() as u64))
+            }
+        })).buffer_unordered(concurrency).collect::<Vec<_>>().await;
         let mut bytes = 0u64;
-        for (index, resource) in snapshot.iter().enumerate() {
-            if processed.contains(&index) { continue; }
-            let response = proxy_upstream(self, &session, &prepared.session_id, resource.clone(), Method::GET, HeaderMap::new(), MAX_RESOURCE).await?;
-            if !response.status().is_success() { return Err(PluginError::new("UPSTREAM_ERROR", format!("下载分片失败：HTTP {}", response.status().as_u16()))); }
-            content_types.insert(index.to_string(), response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string());
-            let data = to_bytes(response.into_body(), 64 * 1024 * 1024).await
-                .map_err(|_| PluginError::invalid("下载资源过大"))?;
-            bytes += data.len() as u64;
-            tokio::fs::write(dir.join(index.to_string()), &data).await?;
-            kinds.insert(index.to_string(), resource.kind.clone());
-            self.downloads.update(id, |record| { record.total = snapshot.len(); record.done += 1; record.bytes += data.len() as u64; }).ok();
+        for result in results {
+            let (index, kind, content_type, size) = result?;
+            bytes += size;
+            kinds.insert(index.to_string(), kind);
+            content_types.insert(index.to_string(), content_type);
         }
         Ok((root, total, bytes, kinds, content_types))
     }

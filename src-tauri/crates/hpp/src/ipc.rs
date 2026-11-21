@@ -181,6 +181,10 @@ pub async fn dispatch(
                 .endpoint_probe(text(p, "id")?, text(p, "requestId")?.into())
                 .await?
         }
+        "downloads.config" => manager.download_config(),
+        "downloads.concurrency.set" => manager.set_download_concurrency(p["concurrency"].as_u64().unwrap_or(3) as usize)?,
+        "downloads.pause" => { manager.pause_download(text(p, "id")?)?; Value::Null }
+        "downloads.resume" => { manager.resume_download(text(p, "id")?)?; Value::Null }
         "downloads.start" => manager.start_download(p.clone()).await?,
         "downloads.list" => manager.downloads(),
         "downloads.play" => manager.download_play(text(p, "id")?).await?,

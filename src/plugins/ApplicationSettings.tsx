@@ -1,7 +1,7 @@
 import ProxySettings from "./ProxySettings";
 import AdultGateDialog from "./AdultGateDialog";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
-import { IBack, IChevR, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo } from "../icons";
+import { IBack, IChevR, IGrid, ISettings, IMoon, ISun, IVolMute, IPlayF, IRefresh, ILockF, IHeart, IInfo, IDownload } from "../icons";
 import type { ReactNode } from "react";
 import { Toggle } from "../components/ui";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import { clearMediaMetadata, mediaMetadataStats } from "./mediaMetadataCache";
 import { clearPageCache, pageCacheStats } from "./usePagedPlugin";
 import { clearPlaybackTimings, readPlaybackTimings } from "./playbackTiming";
 import { pausePrecache, resumePrecache, startPrecache, usePrecacheState } from "./cacheEngine";
-import { pluginError } from "./client";
+import { pluginCommand, pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import type { UpdatePolicy } from "./updateClient";
 export default function ApplicationSettings({ onBack }: { onBack: () => void }) {
@@ -36,6 +36,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
     versionTapTimer.current = window.setTimeout(() => { versionTaps.current = 0; }, 700);
   };
   const [timings, setTimings] = useState(() => readPlaybackTimings());
+  const [downloadConcurrency, setDownloadConcurrency] = useState(3);
   const precache = usePrecacheState();
   const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
   const loadCache = async () => {
@@ -48,6 +49,12 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
     setSourceCache(Object.fromEntries(per));
   };
   useEffect(() => { void loadCache(); }, []);
+  useEffect(() => { void pluginCommand<{ concurrency: number }>("downloads.config").then(value => setDownloadConcurrency(value.concurrency)).catch(() => {}); }, []);
+  const changeDownloadConcurrency = async (value: number) => {
+    setDownloadConcurrency(value);
+    try { await pluginCommand("downloads.concurrency.set", { concurrency: value }); }
+    catch (e) { setError(pluginError(e)); }
+  };
   const resetCache = async (pluginId?: string) => {
     if (cacheBusy) return;
     if (!window.confirm(pluginId ? "清除该片源的列表、元数据和海报缓存，并重新加载？" : "清除全部缓存并重新加载？")) return;
@@ -103,6 +110,15 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
           </button>
         </Setting>
         {precache.running && <progress max={Math.max(1, precache.total)} value={precache.done} style={{ width: "100%" }} />}
+      </Section>
+
+      <Section title="下载">
+        <Setting icon={<IDownload size={16}/>} title="同时下载数量" description="1–10，默认 3；同时下载多个分片可提高速度">
+          <select value={downloadConcurrency} onChange={event => void changeDownloadConcurrency(Number(event.target.value))} aria-label="同时下载数量">
+            {Array.from({ length: 10 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </Setting>
+        <Setting icon={<IDownload size={16}/>} title="后台下载" description="App 在后台且系统未挂起进程时继续下载；iOS 挂起后需回到前台继续"/>
       </Section>
 
       <Section title="播放诊断">

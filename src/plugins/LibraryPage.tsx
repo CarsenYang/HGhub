@@ -47,6 +47,12 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
   return covers;
 }
 
+function formatBytes(bytes: number) {
+  if (!bytes) return "0 B";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
   const host = useHost(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud" | "history" | "downloads">("favorite");
   const [trackingOnly, setTrackingOnly] = useState(false);
@@ -94,6 +100,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
   }, [kind, visible, request, host]);
   const [downloads, setDownloads] = useState<DownloadRecord[]>([]);
   const [downloadQueue, setDownloadQueue] = useState<{ items: DownloadRecord[]; initialId: string } | null>(null);
+  const [selectedDownloadKey, setSelectedDownloadKey] = useState<string | null>(null);
   useEffect(() => {
     if (kind !== "downloads") return;
     let live = true;
@@ -123,7 +130,11 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     try { await pluginCommand("downloads.remove", { id: record.id }); setDownloads(old => old.filter(item => item.id !== record.id)); }
     catch (e) { setError(pluginError(e)); }
   };
-  const visibleDownloads = downloads.filter(record => host.isLibraryEntryVisible(record.pluginId))
+  const pauseDownload = async (record: DownloadRecord) => { try { await pluginCommand("downloads.pause", { id: record.id }); } catch (e) { setError(pluginError(e)); } };
+  const resumeDownload = async (record: DownloadRecord) => { try { await pluginCommand("downloads.resume", { id: record.id }); } catch (e) { setError(pluginError(e)); } };
+  const visibleDownloads = downloads.filter(record => host.isLibraryEntryVisible(record.pluginId));
+  const downloadGroups = groupDownloads(visibleDownloads);
+  const selectedDownloadGroup = selectedDownloadKey ? downloadGroups.find(group => group.key === selectedDownloadKey) || null : null;
   const checkUpdates = async () => {
     setBusy(true); setError(""); setNotice(""); let count = 0;
     try {
@@ -148,19 +159,27 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     <button className="hpp-library-plugins" onClick={() => manage()}><span className="hpp-plugin-icon"><ICpu size={24}/></span><span><strong>插件中心</strong><small>管理片源、导入插件与账号登录</small></span><IChevR size={18}/></button>
     <nav className="hpp-library-tabs" aria-label="片库分栏">{([["favorite","收藏",IStar],["cloud","来自片源",IUser],["history","历史",IHist],["downloads","下载",IDownload]] as const).map(([id,label,Icon])=><button key={id} aria-pressed={kind===id} onClick={()=>setKind(id)}><Icon size={18}/>{label}</button>)}</nav>
     <Notice error={error || host.error}/>{notice && <p role="status">{notice}</p>}
-    {kind === "downloads" ? <>
-      <div className="hpp-library-toolbar"><span>{groupDownloads(visibleDownloads).length} 部作品 · 本地离线</span></div>
-      <section className="hpp-download-groups">{groupDownloads(visibleDownloads).map(group => <details className="hpp-download-folder" key={group.key} open={group.items.some(item => item.status !== "done")}>
-        <summary><span className="hpp-download-cover">{group.poster ? <img src={group.poster} alt=""/> : <span>{group.title.slice(0, 2)}</span>}</span><span><strong>{group.title}</strong><small>{group.items.length} 集 · {group.items.filter(item => item.status === "done").length} 集已下载</small></span></summary>
-        <div className="hpp-download-episodes-list">{group.items.map(record => <div key={record.id} className="hpp-download-episode">
+    {kind === "downloads" ? selectedDownloadGroup ? <>
+      <div className="hpp-library-toolbar"><button onClick={() => setSelectedDownloadKey(null)}>返回下载</button><span>{selectedDownloadGroup.items.length} 集 · {formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}</span></div>
+      <section className="hpp-download-detail">
+        <div className="hpp-download-detail-head"><div className="hpp-download-detail-cover">{selectedDownloadGroup.poster ? <img src={selectedDownloadGroup.poster} alt=""/> : <span>{selectedDownloadGroup.title.slice(0, 2)}</span>}</div><div><h2>{selectedDownloadGroup.title}</h2><p>{host.plugins.find(plugin => plugin.meta.id === selectedDownloadGroup.pluginId)?.meta.name || selectedDownloadGroup.pluginId}</p><p>{selectedDownloadGroup.items.filter(item => item.status === "done").length} / {selectedDownloadGroup.items.length} 集已下载</p></div></div>
+        <div className="hpp-download-episodes-list">{selectedDownloadGroup.items.map(record => <div key={record.id} className="hpp-download-episode">
           <button disabled={record.status !== "done"} onClick={() => playDownload(record)}>{record.episodeLabel || record.title}</button>
-          <small>{record.status === "done" ? "已下载" : record.status === "downloading" ? `下载中 ${record.done}/${record.total || "?"}` : record.status === "queued" ? "等待下载" : record.status === "failed" ? (record.error || "下载失败") : record.status}</small>
+          <small>{record.status === "done" ? formatBytes(record.bytes) : record.status === "downloading" ? `${record.done}/${record.total || "?"} · ${formatBytes(record.bytes)}` : record.status === "paused" ? `已暂停 · ${formatBytes(record.bytes)}` : record.status === "queued" ? "等待下载" : record.status === "failed" ? (record.error || "下载失败") : record.status}</small>
           {record.total > 0 && <progress max={record.total} value={record.done}/>}
+          {record.status === "downloading" && <button onClick={() => void pauseDownload(record)}>暂停</button>}
+          {record.status === "paused" && <button onClick={() => void resumeDownload(record)}>继续</button>}
           {record.status === "failed" && <button onClick={() => void retryDownload(record)}>重试</button>}
           <button className="hpp-danger" onClick={() => void removeDownload(record)}>删除</button>
         </div>)}</div>
-      </details>)}</section>
-      {!visibleDownloads.length && <div className="hpp-empty"><IDownload size={36}/><h2>还没有下载</h2><p>在作品详情页打开下载，选择本页剧集。</p></div>}
+      </section>
+    </> : <>
+      <div className="hpp-library-toolbar"><span>{downloadGroups.length} 部作品 · 本地离线</span></div>
+      <section className="hpp-download-grid">{downloadGroups.map(group => <button className="hpp-download-card" key={group.key} onClick={() => setSelectedDownloadKey(group.key)}>
+        <div className="hpp-download-card-poster">{group.poster ? <img src={group.poster} alt=""/> : <span>{group.title.slice(0, 2)}</span>}<small>{group.items.filter(item => item.status === "done").length}/{group.items.length} 集</small></div>
+        <strong>{group.title}</strong>
+      </button>)}</section>
+      {!downloadGroups.length && <div className="hpp-empty"><IDownload size={36}/><h2>还没有下载</h2><p>在作品详情页打开下载，选择本页剧集。</p></div>}
     </> : kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
       <div className="hpp-library-toolbar"><span>{visible.length} 部作品 · 仅保存在本机</span>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{trackingOnly&&<button disabled={busy} onClick={()=>void checkUpdates()}>检查追更</button>}</>:<button disabled={!visible.length} onClick={()=>{if(window.confirm("清空本机观看历史？收藏不会被删除。"))void pluginCommand("library.history.clear").then(host.refreshLibrary).catch(e=>setError(pluginError(e)));}}>清空观看历史</button>}</div>
       <section className="hpp-local-library">{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={kind==="history"} fail={setError} cover={covers[libraryKey(entry.pluginId,entry.mediaId)]}/>)}</section>

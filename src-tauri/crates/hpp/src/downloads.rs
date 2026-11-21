@@ -7,7 +7,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::time::Duration;
+use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
+use std::collections::HashSet;
 
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
     p[key].as_str().filter(|value| !value.is_empty()).ok_or_else(|| PluginError::invalid(format!("缺少 {key}")))
@@ -43,10 +45,15 @@ pub struct DownloadRecord {
     pub created_at: u64,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+struct Config { #[serde(default = "default_concurrency")] concurrency: usize }
+fn default_concurrency() -> usize { 3 }
 pub struct Downloads {
     root: PathBuf,
     records: Mutex<BTreeMap<String, DownloadRecord>>,
-    work: tokio::sync::Mutex<()>,
+    work: Arc<tokio::sync::Semaphore>,
+    concurrency: AtomicUsize,
+    active: Mutex<HashSet<String>>,
 }
 impl Downloads {
     pub fn open(root: PathBuf) -> Result<Self> {
@@ -63,7 +70,10 @@ impl Downloads {
                 record.error = Some("下载被中断，可重新下载".into());
             }
         }
-        Ok(Self { root, records: Mutex::new(records), work: Default::default() })
+        let config: Config = std::fs::read(root.join("downloads-config.json")).ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let concurrency = config.concurrency.clamp(1, 10);
+        Ok(Self { root, records: Mutex::new(records), work: Arc::new(tokio::sync::Semaphore::new(concurrency)), concurrency: AtomicUsize::new(concurrency), active: Mutex::new(HashSet::new()) })
     }
     fn save(&self, records: &BTreeMap<String, DownloadRecord>) -> Result<()> {
         let bytes = serde_json::to_vec(records).map_err(|_| PluginError::internal("下载记录序列化失败"))?;
@@ -90,6 +100,25 @@ impl Downloads {
         Ok(())
     }
     pub fn dir(&self, id: &str) -> PathBuf { self.root.join(id) }
+    pub fn concurrency(&self) -> usize { self.concurrency.load(Ordering::Acquire) }
+    pub fn set_concurrency(&self, value: usize) -> Result<usize> {
+        let value = value.clamp(1, 10);
+        let previous = self.concurrency.swap(value, Ordering::AcqRel);
+        if value > previous { self.work.add_permits(value - previous); }
+        let bytes = serde_json::to_vec(&Config { concurrency: value }).map_err(|_| PluginError::internal("下载配置序列化失败"))?;
+        crate::store::atomic_write(&self.root.join("downloads-config.json"), &bytes)?;
+        Ok(value)
+    }
+    pub(super) async fn wait_if_paused(&self, id: &str) -> bool {
+        loop {
+            let Some(record) = self.get(id) else { return false; };
+            match record.status.as_str() {
+                "paused" => tokio::time::sleep(Duration::from_millis(350)).await,
+                "queued" | "downloading" => return true,
+                _ => return false,
+            }
+        }
+    }
     pub(super) fn remove(&self, id: &str) -> Result<()> {
         let mut records = self.records.lock().unwrap();
         if records.remove(id).is_some() {
@@ -122,19 +151,45 @@ impl PluginManager {
         };
         std::fs::create_dir_all(self.downloads.dir(&record.id))?;
         self.downloads.insert(record.clone())?;
-        let id = record.id.clone();
+        self.queue_download(record.id.clone());
+        Ok(serde_json::to_value(record).unwrap())
+    }
+    fn queue_download(self: &Arc<Self>, id: String) {
+        {
+            let mut active = self.downloads.active.lock().unwrap();
+            if !active.insert(id.clone()) { return; }
+        }
         let manager = self.clone();
         let request_id = uuid::Uuid::new_v4().to_string();
         tokio::spawn(async move {
-            let _gate = manager.downloads.work.lock().await;
+            let _permit = manager.downloads.work.clone().acquire_owned().await.ok();
+            if !manager.downloads.wait_if_paused(&id).await { manager.downloads.active.lock().unwrap().remove(&id); return; }
             manager.downloads.update(&id, |record| { record.status = "downloading".into(); }).ok();
             let result = manager.perform_download(&id, request_id).await;
-            match result {
-                Ok(()) => manager.downloads.update(&id, |record| { record.status = "done".into(); record.error = None; }).ok(),
-                Err(error) => manager.downloads.update(&id, |record| { record.status = "failed".into(); record.error = Some(error.message); }).ok(),
+            let status = manager.downloads.get(&id).map(|record| record.status);
+            if !matches!(status.as_deref(), Some("paused") | None) {
+                match result {
+                    Ok(()) => manager.downloads.update(&id, |record| { record.status = "done".into(); record.error = None; }).ok(),
+                    Err(error) => manager.downloads.update(&id, |record| { record.status = "failed".into(); record.error = Some(error.message); }).ok(),
+                };
             }
+            manager.downloads.active.lock().unwrap().remove(&id);
         });
-        Ok(serde_json::to_value(record).unwrap())
+    }
+    pub fn download_config(&self) -> Value { json!({"concurrency": self.downloads.concurrency()}) }
+    pub fn set_download_concurrency(self: &Arc<Self>, value: usize) -> Result<Value> {
+        Ok(json!({"concurrency": self.downloads.set_concurrency(value)?}))
+    }
+    pub fn pause_download(&self, id: &str) -> Result<()> {
+        self.downloads.update(id, |record| { if matches!(record.status.as_str(), "queued" | "downloading") { record.status = "paused".into(); } })?;
+        Ok(())
+    }
+    pub fn resume_download(self: &Arc<Self>, id: &str) -> Result<()> {
+        let Some(record) = self.downloads.get(id) else { return Err(PluginError::new("NOT_FOUND", "下载不存在")); };
+        if record.status != "paused" { return Ok(()); }
+        self.downloads.update(id, |record| { record.status = "queued".into(); record.error = None; })?;
+        self.queue_download(id.to_string());
+        Ok(())
     }
     async fn perform_download(self: &Arc<Self>, id: &str, request_id: String) -> Result<()> {
         let record = self.downloads.get(id).ok_or_else(|| PluginError::new("NOT_FOUND", "下载记录不存在"))?;
