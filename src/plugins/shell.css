@@ -373,3 +373,5 @@
 .hpp-download-pager span { color: var(--p-mut); font-size: 11.5px; }
 .hpp-download-pager button { padding: 5px 9px; border-radius: var(--r-sm); border: 1px solid var(--surface-border); background: var(--p-s2); color: var(--p-on); font-size: 11.5px; }
 .hpp-download-pager button:disabled { opacity: .35; }
+.hpp-download-quality { display: flex; align-items: center; gap: 10px; margin: 8px 0; color: var(--p-mut); font-size: 12px; }
+.hpp-download-quality select { flex: 1; padding: 7px 9px; border-radius: var(--r-sm); border: 1px solid var(--surface-border); background: var(--p-s2); color: var(--p-on); }

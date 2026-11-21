@@ -399,7 +399,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     {!currentList?.episodes.length && <p className="hg-episode-empty">{detail ? "暂无分集，可尝试其他播放列表" : "正在读取分集…"}</p>}
     {currentList?.next && plugin.methods.includes("media.listEpisodes") && <button className="hg-load-episodes" disabled={busy} onClick={()=>void more()}>加载更多分集</button>}
     {downloadNotice && <p role="status" className="hpp-muted">{downloadNotice}</p>}</div>;
-  const downloadEpisode = async (ep: Episode) => {
+  const downloadEpisode = async (ep: Episode, quality?: { index: number; label?: string }) => {
     const d = detailRef.current;
     if (!d) return false;
     let posterData = poster?.startsWith("data:image/") ? poster : "";
@@ -413,20 +413,20 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       title: `${d.title} · ${episodeLabel}`,
       mediaTitle: d.title, episodeLabel, episodeIndex: ep.episodeNumber ?? ep.index,
       poster: posterData || undefined,
-      streamIndex: selection.current.streamIndex, serverId: selection.current.serverId,
+      streamIndex: quality ? quality.index : selection.current.streamIndex, serverId: selection.current.serverId,
       resolverId: selection.current.resolverId, resolverHost: selection.current.resolverHost,
       resolverStreamIndex: selection.current.resolverStreamIndex, resolverServers: selection.current.resolverServers,
-      autoQuality: selection.current.autoQuality !== false,
-      quality: choices?.source.streams.find(stream => stream.index === selection.current.streamIndex)?.label || (selection.current.autoQuality !== false ? "自动 · 最高清晰度" : undefined),
+      autoQuality: quality ? false : selection.current.autoQuality !== false,
+      quality: quality?.label || choices?.source.streams.find(stream => stream.index === selection.current.streamIndex)?.label || (selection.current.autoQuality !== false ? "自动 · 最高清晰度" : undefined),
     });
     return true;
   };
-  const downloadSelected = async (episodes: Episode[]) => {
+  const downloadSelected = async (episodes: Episode[], quality?: { index: number; label?: string }) => {
     if (!episodes.length) { setDownloadNotice("请选择可下载的分集"); return; }
     setDownloadBusy(true); setDownloadNotice("");
     let count = 0;
     try {
-      for (const ep of episodes) { await downloadEpisode(ep); count++; }
+      for (const ep of episodes) { await downloadEpisode(ep, quality); count++; }
       setDownloadNotice(`已加入下载队列 · ${count} 集`);
       setDownloadPickerOpen(false);
     } catch (e) { setDownloadNotice(`已加入 ${count} 集，${pluginError(e)}`); }
@@ -474,7 +474,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       {episodesPanel}
       {detail && <div className="hg-detail-secondary"><button aria-pressed={!!entry?.tracking} onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking ? "已追更" : "追更这部作品"}</button><details><summary>更多作品信息</summary><MediaInteractions plugin={plugin} detail={detail}/><button onClick={manage}>管理此片源</button></details></div>}
     </MediaDetailSheet>}
-    {downloadPickerOpen && <DownloadPicker episodes={currentList?.episodes||[]} onClose={()=>setDownloadPickerOpen(false)} onDownload={(episodes)=>void downloadSelected(episodes)} busy={downloadBusy}/>}
+    {downloadPickerOpen && <DownloadPicker episodes={currentList?.episodes||[]} qualities={choices?.source.streams.map(stream => ({ index: stream.index, label: stream.label, height: stream.height }))} onClose={()=>setDownloadPickerOpen(false)} onDownload={(episodes, quality)=>void downloadSelected(episodes, quality)} busy={downloadBusy}/>}
     {switching&&detail&&active&&<SourceSwitcher plugin={plugin} detail={detail} previousEpisode={current.current?.ep} getPosition={()=>position.current} beforeSwitch={save} onConfirm={onSwitch} onClose={()=>setSwitching(false)}/>}
   </div>;
 }
