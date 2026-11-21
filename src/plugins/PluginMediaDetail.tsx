@@ -16,7 +16,6 @@ import MediaInteractions from "./MediaInteractions";
 import { pluginProgressReporter } from "./progressReporter";
 import SourceSwitcher from "./SourceSwitcher";
 import DownloadPicker from "./DownloadPicker";
-import { episodeDisplay } from "./episodeLabels";
 import { fetchAssetUrls } from "./MediaCards";
 import type { SourceStart } from "./sourceMatching";
 import ResolverChooser from "./ResolverChooser";
@@ -408,7 +407,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       try { const result = await fetchAssetUrls(plugin.meta.id, [cover]); posterData = result.urls[0]?.startsWith("data:image/") ? result.urls[0] : ""; }
       catch { /* poster is optional */ }
     }
-    const episodeLabel = episodeDisplay(ep).primary;
+    const episodeLabel = ep.label || ep.title || `第 ${ep.episodeNumber ?? ep.index} 集`;
     await pluginCommand("downloads.start", {
       pluginId: plugin.meta.id, mediaId, episodeId: ep.id, playlistId: playlist || undefined,
       title: `${d.title} · ${episodeLabel}`,
