@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Episode } from "./protocol";
+import { episodeDisplay } from "./episodeLabels";
 
 const PAGE_SIZE = 50;
 export default function DownloadPicker({ episodes, qualities = [], onClose, onDownload, busy }: {
@@ -35,7 +36,7 @@ export default function DownloadPicker({ episodes, qualities = [], onClose, onDo
       <label className="hpp-download-all"><input type="checkbox" checked={all} onChange={toggleAll} disabled={busy || !available.length}/> 全选本页（{available.length} 集）· 已选 {chosen.length} 集</label>
       <div className="hpp-download-episodes">{pageEpisodes.map(episode => <label key={episode.id} className={episode.locked ? "locked" : ""}>
         <input type="checkbox" checked={selected.has(episode.id)} disabled={busy || episode.locked} onChange={() => toggle(episode.id)} />
-        <span>{episode.label || episode.title || `第 ${episode.episodeNumber ?? episode.index} 集`}</span>
+        <span className="hpp-download-episode-label"><strong>{episodeDisplay(episode).primary}</strong>{episodeDisplay(episode).secondary && <small>{episodeDisplay(episode).secondary}</small>}</span>
         {episode.locked && <small>不可下载</small>}
       </label>)}</div>
       <footer><button onClick={onClose} disabled={busy}>取消</button><button className="primary" disabled={busy || !chosen.length} onClick={() => onDownload(chosen, selectedQuality ? { index: selectedQuality.index, label: selectedQuality.label || (selectedQuality.height ? `${selectedQuality.height}p` : undefined) } : undefined)}>{busy ? "加入中…" : `下载所选（${chosen.length}）`}</button></footer>
