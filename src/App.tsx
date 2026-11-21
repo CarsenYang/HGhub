@@ -33,7 +33,7 @@ function Application() {
   const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
   useEffect(()=>{
     if(localStorage.getItem("hpp.precacheAuto")==="0")return;
-    const timer=window.setTimeout(()=>startPrecache(host.sources,{shouldPause:()=>watchingRef.current}),4000);
+    const timer=window.setTimeout(()=>startPrecache(host.sources,{shouldPause:()=>watchingRef.current || !!document.querySelector("video")}),4000);
     return ()=>window.clearTimeout(timer);
   },[host.sources]);
   const backRef=useRef(()=>{});

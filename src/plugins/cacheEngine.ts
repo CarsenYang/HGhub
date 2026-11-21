@@ -80,7 +80,10 @@ async function pagedTask(plugin: InstalledPlugin, method: string, args: Record<s
     if (!page.next || page.next === cursor) break;
     cursor = page.next;
   }
-  if (assets.length) await fetchAssetUrls(plugin.meta.id, [...new Set(assets)]);
+  if (assets.length) {
+    await waitForResume();
+    await fetchAssetUrls(plugin.meta.id, [...new Set(assets)]);
+  }
 }
 
 async function planSource(plugin: InstalledPlugin, tasks: Task[], onError: () => void): Promise<void> {

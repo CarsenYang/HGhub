@@ -104,7 +104,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       void (async () => {
         for (const plugin of plugins) {
           if (!live) return;
-          if (!plugin.enabled || !["ready", "unloaded"].includes(plugin.status) || !plugin.methods.includes("endpoints.list") || endpointProbed.current.has(plugin.meta.id)) continue;
+          if (!plugin.enabled || !["ready", "unloaded"].includes(plugin.status) || !plugin.methods.includes("endpoints.list") || endpointProbed.current.has(plugin.meta.id) || document.querySelector("video")) continue;
           endpointProbed.current.add(plugin.meta.id);
           try {
             const probes = await pluginCommand<{ id: string; latencyMs: number; ok: boolean }[]>("endpoint.probe", { id: plugin.meta.id, requestId: crypto.randomUUID() });

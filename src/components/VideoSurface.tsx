@@ -68,10 +68,6 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
       const engine=new Hls({
         enableWorker:true,workerPath,autoStartLoad:p.active&&!document.hidden,startPosition:Math.max(0,p.position),
         backBufferLength:30,
-        // Start with a smaller window: 5 MB segments otherwise make hls.js fetch
-        // several complete fragments before the first frame.
-        maxBufferLength:8,maxMaxBufferLength:20,maxBufferSize:16*1024*1024,
-        maxStarvationDelay:4,maxLoadingDelay:4,
         interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false,
       });
       hls.current=engine;engine.loadSource(p.media.url);engine.attachMedia(v);
