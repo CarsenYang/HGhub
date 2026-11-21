@@ -366,3 +366,6 @@
 @media (min-width: 560px) { .hpp-download-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 820px) { .hpp-download-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .hpp-download-detail-cover { width: 160px; flex-basis: 160px; } }
 @media (min-width: 1100px) { .hpp-download-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.hpp-download-picker[open] { display: grid; }
+.hpp-download-picker::backdrop { background: #0009; }
+.hpp-download-picker { border: 0; margin: 0; padding: 20px; width: 100%; max-width: none; max-height: none; background: #0008; }
