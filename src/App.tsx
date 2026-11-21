@@ -32,10 +32,10 @@ function Application() {
   const [adultHint,setAdultHint]=useState(() => { try { return !localStorage.getItem("hpp.adultHintShown"); } catch { return false; } });
   const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
   useEffect(()=>{
-    if(localStorage.getItem("hpp.precacheAuto")==="0")return;
-    const timer=window.setTimeout(()=>startPrecache(host.sources,{shouldPause:()=>watchingRef.current || !!document.querySelector("video")}),4000);
+    if(!host.prefs.autoPrecache)return;
+    const timer=window.setTimeout(()=>startPrecache(host.sources,{shouldPause:()=>watchingRef.current || !!document.querySelector("video")}),8000);
     return ()=>window.clearTimeout(timer);
-  },[host.sources]);
+  },[host.sources,host.prefs.autoPrecache]);
   const backRef=useRef(()=>{});
   backRef.current=()=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
   useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);

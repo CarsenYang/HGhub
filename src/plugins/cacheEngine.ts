@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { pluginCommand, type InstalledPlugin } from "./client";
+import { pluginCommand, releaseMedia, type InstalledPlugin } from "./client";
 import type { Category, MediaItem, Page } from "./protocol";
 import { rememberMediaItems } from "./mediaMetadataCache";
 import { fetchAssetUrls } from "./MediaCards";
@@ -82,7 +82,8 @@ async function pagedTask(plugin: InstalledPlugin, method: string, args: Record<s
   }
   if (assets.length) {
     await waitForResume();
-    await fetchAssetUrls(plugin.meta.id, [...new Set(assets)]);
+    const loaded = await fetchAssetUrls(plugin.meta.id, [...new Set(assets)]);
+    for (const session of loaded.sessions) releaseMedia(session);
   }
 }
 

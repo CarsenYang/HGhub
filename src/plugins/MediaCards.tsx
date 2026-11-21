@@ -87,6 +87,9 @@ async function writeAssetCache(key: string, urls: string[]) {
     };
   } catch { /* cache pruning is best-effort */ }
 }
+export function imageCacheEnabled(): boolean {
+  try { const raw = JSON.parse(localStorage.getItem("hpp.preferences") || "{}"); return raw.autoImageCache === true; } catch { return false; }
+}
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -119,10 +122,11 @@ async function requestAssetBatch(pluginId: string, assets: ImageRef[]): Promise<
     }
   }
 }
-async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?: (urls: string[]) => void): Promise<{ urls: string[]; sessionId: string | null }> {
+async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?: (urls: string[]) => void, cacheImages = true): Promise<{ urls: string[]; sessionId: string | null }> {
   return withAssetSlot(async () => {
     const result = await requestAssetBatch(pluginId, assets);
     if (onPrepared) onPrepared(result.urls);
+    if (!cacheImages) return { urls: result.urls, sessionId: result.sessionId };
     let allData = true;
     const urls = await Promise.all(result.urls.map(async url => {
       try {
@@ -149,12 +153,13 @@ export async function fetchAssetUrls(pluginId: string, assets: ImageRef[], onRaw
     return { urls: persisted, sessions: [] };
   }
   const urls: string[] = [], rawUrls: string[] = [], sessions: string[] = [];
+  const cacheImages = imageCacheEnabled();
   let allData = true;
   for (let start = 0; start < assets.length; start += 200) {
     const batch = await loadAssetBatch(pluginId, assets.slice(start, start + 200), prepared => {
       rawUrls.push(...prepared);
       onRaw?.([...rawUrls]);
-    });
+    }, cacheImages);
     urls.push(...batch.urls);
     if (batch.sessionId) { sessions.push(batch.sessionId); allData = false; }
   }

@@ -67,7 +67,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const [switching, setSwitching] = useState(false), startedFromSource = useRef(false);
   const [downloadBusy, setDownloadBusy] = useState(false), [downloadNotice, setDownloadNotice] = useState("");
   const [downloadPickerOpen, setDownloadPickerOpen] = useState(false);
-  const selection = useRef(initialPlaybackSelection(plugin.meta.id));
+  const selection = useRef(initialPlaybackSelection(plugin.meta.id, host.prefs.autoHighestQuality));
   const attempted = useRef(new Set<string>());
   const sequence = useRef(0), position = useRef(0), refreshed = useRef(false), current = useRef<{ ep: Episode; playlistId?: string } | null>(null);
   const detailRef = useRef<MediaItem | null>(detail || entryItem || null), latestHost = useRef(host); detailRef.current = detail || entryItem || null; latestHost.current = host;

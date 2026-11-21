@@ -89,6 +89,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
       <Section title="播放">
         <button className="w-full text-left" onClick={()=>setPicker(true)} aria-haspopup="dialog"><Setting icon={<IGrid size={16}/>} title="首页播放片源" description={host.prefs.homeMode==="all"?`全部片源 · ${available.length} 个`:host.prefs.homeMode==="single"?selected[0]?.meta.name||"尚未选择片源":`已选择 ${selected.length} 个片源`}><IChevR size={15}/></Setting></button>
         <Setting icon={<IVolMute size={16}/>} title="启动时静音" description="每次启动默认静音，下次启动生效"><Toggle label="启动时静音" on={app.muteOnStartup} onChange={app.setMuteOnStartup}/></Setting>
+        <Setting icon={<IPlayF size={16}/>} title="默认最高清晰度" description="开启后首次播放自动选择最高 height/bitrate；关闭则使用插件默认流"><Toggle label="默认最高清晰度" on={host.prefs.autoHighestQuality} onChange={autoHighestQuality=>host.setPrefs({autoHighestQuality})}/></Setting>
         <Setting icon={<IPlayF size={16}/>} title="自动播放下一条" description="播完后继续下一集或下一部作品"><Toggle label="自动播放下一条" on={host.prefs.autoNext} onChange={autoNext=>host.setPrefs({autoNext})}/></Setting>
         <Setting icon={<IRefresh size={16}/>} title="播放失败后尝试其他播放流" description="尝试当前来源可用的其他播放流"><Toggle label="播放失败后尝试其他播放流" on={host.prefs.playbackFallback} onChange={playbackFallback=>host.setPrefs({playbackFallback})}/></Setting>
       </Section>
@@ -104,6 +105,8 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         </div></details>
       </Section>
       <Section title="预缓存">
+        <Setting icon={<IRefresh size={16}/>} title="启动后自动预缓存" description="关闭后仅在设置里手动开始，避免首屏和播放被后台任务抢占"><Toggle label="启动后自动预缓存" on={host.prefs.autoPrecache} onChange={autoPrecache=>host.setPrefs({autoPrecache})}/></Setting>
+        <Setting icon={<IRefresh size={16}/>} title="海报数据缓存" description="把海报转成 data URL 持久化；首次加载会多一次请求和写入，关闭可优先速度"><Toggle label="海报数据缓存" on={host.prefs.autoImageCache} onChange={autoImageCache=>host.setPrefs({autoImageCache})}/></Setting>
         <Setting icon={<IRefresh size={16}/>} title="影片元数据与海报" description={precache.running ? `${precache.done}/${precache.total || "?"} · ${precache.current}${precache.errors ? ` · ${precache.errors} 个失败` : ""}` : precache.current}>
           <button disabled={cacheBusy} onClick={() => precache.running ? (precache.paused ? resumePrecache() : pausePrecache()) : startPrecache(host.sources, { shouldPause: () => watchingRef.current })}>
             {precache.running ? precache.paused ? "继续" : "暂停" : "开始预缓存"}

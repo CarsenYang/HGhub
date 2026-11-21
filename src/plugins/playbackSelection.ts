@@ -12,9 +12,9 @@ function servers(): Record<string, string> {
   } catch { return {}; }
 }
 const key = (stage: "source" | "resolver", id: string) => JSON.stringify([stage, id]);
-export function initialPlaybackSelection(pluginId: string): PlaybackSelection {
+export function initialPlaybackSelection(pluginId: string, autoQuality = false): PlaybackSelection {
   const saved = servers();
-  return { streamIndex: 0, autoQuality: true, resolverStreamIndex: 0, serverId: saved[key("source", pluginId)],
+  return { streamIndex: 0, autoQuality, resolverStreamIndex: 0, serverId: saved[key("source", pluginId)],
     resolverServers: Object.fromEntries(Object.entries(saved).flatMap(([entry, value]) => {
       try { const [stage, id] = JSON.parse(entry); return stage === "resolver" && typeof id === "string" ? [[id, value]] : []; } catch { return []; }
     })) };
