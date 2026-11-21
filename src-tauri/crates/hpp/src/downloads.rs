@@ -229,6 +229,7 @@ impl PluginManager {
         if record.auto_quality { args["autoQuality"] = json!(true); }
         let selection = PlaybackSelection {
             stream_index: record.stream_index,
+            auto_quality: record.auto_quality,
             resolver_id: record.resolver_id.clone(),
             resolver_host: record.resolver_host.clone(),
             resolver_servers: record.resolver_servers.clone(),

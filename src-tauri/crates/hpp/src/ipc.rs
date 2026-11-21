@@ -256,6 +256,7 @@ pub async fn dispatch(
                     p["args"].clone(),
                     crate::media::PlaybackSelection {
                         stream_index: stream_index(p, "streamIndex")?,
+                        auto_quality: p["autoQuality"].as_bool().unwrap_or(false),
                         resolver_id: p["resolverId"].as_str().map(String::from),
                         resolver_host: p["resolverHost"].as_str().map(String::from),
                         resolver_servers: if p.get("resolverServers").is_some() {

@@ -83,6 +83,7 @@ pub struct PreparedMedia {
 #[derive(Default)]
 pub struct PlaybackSelection {
     pub stream_index: usize,
+    pub auto_quality: bool,
     pub resolver_id: Option<String>,
     pub resolver_host: Option<String>,
     pub resolver_servers: BTreeMap<String, String>,
@@ -514,7 +515,7 @@ impl PluginManager {
             )?;
         }
         let mut selection = selection;
-        if params["autoQuality"].as_bool() == Some(true) {
+        if selection.auto_quality {
             if let Some((index, _)) = playback["streams"].as_array().and_then(|streams| {
                 streams.iter().enumerate().max_by_key(|(_, stream)| {
                     (stream["height"].as_u64().unwrap_or(0), stream["bitrate"].as_u64().unwrap_or(0))
