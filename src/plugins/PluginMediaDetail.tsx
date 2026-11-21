@@ -172,7 +172,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     try {
       if (reason === "play") {
         setChoices(null);
-        chosen = { ...chosen, streamIndex: 0, resolverStreamIndex: 0 };
+        /* Keep the selected source/resolver stream across episodes. */
       }
       if (reason === "switch") refreshed.current = false;
       if (reason === "play" || reason === "switch") attempted.current.clear();

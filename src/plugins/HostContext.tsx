@@ -117,7 +117,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
           } catch { /* keep the current endpoint */ }
         }
       })();
-    }, 2500);
+    }, 12000);
     return () => { live = false; window.clearTimeout(timer); };
   }, [plugins, prefs.autoEndpointSpeed]);
   useEffect(() => {

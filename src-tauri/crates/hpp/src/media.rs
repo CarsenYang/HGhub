@@ -521,10 +521,16 @@ impl PluginManager {
                 })
             }) { selection.stream_index = index; }
         }
-        let mut selected = playback["streams"]
-            .get(selection.stream_index)
-            .cloned()
-            .ok_or_else(|| PluginError::invalid("播放流序号不存在"))?;
+        let mut selected = playback["streams"].get(selection.stream_index).cloned();
+        if selected.is_none() {
+            let fallback = playback["streams"].as_array().and_then(|streams| {
+                streams.iter().enumerate().max_by_key(|(_, stream)| {
+                    (stream["height"].as_u64().unwrap_or(0), stream["bitrate"].as_u64().unwrap_or(0))
+                })
+            }).map(|(index, stream)| { selection.stream_index = index; stream.clone() });
+            selected = fallback;
+        }
+        let mut selected = selected.ok_or_else(|| PluginError::invalid("播放流序号不存在"))?;
         let mut provider = plugin_id.to_string();
         let mut choices = json!({"source": {
             "pluginId": plugin_id, "servers": playback["servers"].as_array().cloned().unwrap_or_default(),

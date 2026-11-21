@@ -75,8 +75,12 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
         interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false,
       });
       hls.current=engine;engine.loadSource(p.media.url);engine.attachMedia(v);
+      engine.on(Hls.Events.MANIFEST_LOADING,()=>playbackTiming(p.media.sessionId,'manifest-loading',started));
+      engine.on(Hls.Events.MANIFEST_LOADED,()=>playbackTiming(p.media.sessionId,'manifest-loaded',started));
       engine.on(Hls.Events.MANIFEST_PARSED,()=>playbackTiming(p.media.sessionId,'manifest-parsed',started));
+      engine.on(Hls.Events.LEVEL_LOADING,()=>playbackTiming(p.media.sessionId,'level-loading',started));
       engine.on(Hls.Events.LEVEL_LOADED,()=>playbackTiming(p.media.sessionId,'level-loaded',started));
+      engine.on(Hls.Events.FRAG_LOADING,(_,data)=>playbackTiming(p.media.sessionId,`frag-loading:${data.frag.sn}`,started));
       engine.on(Hls.Events.FRAG_LOADED,(_,data)=>playbackTiming(p.media.sessionId,`frag-loaded:${data.frag.sn}`,started));
       engine.on(Hls.Events.FRAG_BUFFERED,(_,data)=>playbackTiming(p.media.sessionId,`frag-buffered:${data.frag.sn}`,started));
       engine.on(Hls.Events.ERROR,(_,data)=>{playbackTiming(p.media.sessionId,`hls-error:${data.details}`,started);if(data.fatal)fail();});
