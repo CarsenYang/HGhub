@@ -513,6 +513,14 @@ impl PluginManager {
                 false,
             )?;
         }
+        let mut selection = selection;
+        if params["autoQuality"].as_bool() == Some(true) {
+            if let Some((index, _)) = playback["streams"].as_array().and_then(|streams| {
+                streams.iter().enumerate().max_by_key(|(_, stream)| {
+                    (stream["height"].as_u64().unwrap_or(0), stream["bitrate"].as_u64().unwrap_or(0))
+                })
+            }) { selection.stream_index = index; }
+        }
         let mut selected = playback["streams"]
             .get(selection.stream_index)
             .cloned()

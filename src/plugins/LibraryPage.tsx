@@ -120,6 +120,9 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
         pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId,
         playlistId: record.playlistId, title: record.title, mediaTitle: record.mediaTitle,
         episodeLabel: record.episodeLabel, episodeIndex: record.episodeIndex, poster: record.poster,
+        streamIndex: record.streamIndex, serverId: record.serverId, resolverId: record.resolverId,
+        resolverHost: record.resolverHost, resolverStreamIndex: record.resolverStreamIndex,
+        resolverServers: record.resolverServers, autoQuality: record.autoQuality, quality: record.quality,
       });
       await pluginCommand("downloads.remove", { id: record.id });
       setDownloads(old => old.filter(item => item.id !== record.id));
@@ -162,7 +165,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     {kind === "downloads" ? selectedDownloadGroup ? <>
       <div className="hpp-library-toolbar"><button onClick={() => setSelectedDownloadKey(null)}>返回下载</button><span>{selectedDownloadGroup.items.length} 集 · {formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}</span></div>
       <section className="hpp-download-detail">
-        <div className="hpp-download-detail-head"><div className="hpp-download-detail-cover">{selectedDownloadGroup.poster ? <img src={selectedDownloadGroup.poster} alt=""/> : <span>{selectedDownloadGroup.title.slice(0, 2)}</span>}</div><div className="hpp-download-detail-info"><h2>{selectedDownloadGroup.title}</h2><p>{host.plugins.find(plugin => plugin.meta.id === selectedDownloadGroup.pluginId)?.meta.name || selectedDownloadGroup.pluginId}</p><p>{selectedDownloadGroup.items.filter(item => item.status === "done").length} / {selectedDownloadGroup.items.length} 集已下载 · {formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}</p>{selectedDownloadGroup.items.some(item => item.status === "done") && <button className="primary" onClick={() => { const first = selectedDownloadGroup.items.find(item => item.status === "done"); if (first) playDownload(first); }}>继续播放</button>}</div></div>
+        <div className="hpp-download-detail-head"><div className="hpp-download-detail-cover">{selectedDownloadGroup.poster ? <img src={selectedDownloadGroup.poster} alt=""/> : <span>{selectedDownloadGroup.title.slice(0, 2)}</span>}</div><div className="hpp-download-detail-info"><h2>{selectedDownloadGroup.title}</h2><p>{host.plugins.find(plugin => plugin.meta.id === selectedDownloadGroup.pluginId)?.meta.name || selectedDownloadGroup.pluginId}</p><p>{selectedDownloadGroup.items.filter(item => item.status === "done").length} / {selectedDownloadGroup.items.length} 集已下载 · {formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}</p>{selectedDownloadGroup.items[0]?.quality && <p>清晰度：{selectedDownloadGroup.items[0].quality}</p>}{selectedDownloadGroup.items.some(item => item.status === "done") && <button className="primary" onClick={() => { const first = selectedDownloadGroup.items.find(item => item.status === "done"); if (first) playDownload(first); }}>继续播放</button>}</div></div>
         <div className="hpp-download-detail-title">剧集</div>
         <div className="hpp-download-episodes-list">{selectedDownloadGroup.items.map(record => <div key={record.id} className="hpp-download-episode">
           <button disabled={record.status !== "done"} onClick={() => playDownload(record)}>{record.episodeLabel || record.title}</button>

@@ -2,7 +2,7 @@ import type { PreparedMedia } from "./client";
 
 export interface PlaybackSelection {
   streamIndex: number; serverId?: string; resolverId?: string; resolverHost?: string;
-  resolverStreamIndex: number; resolverServers: Record<string, string>;
+  resolverStreamIndex: number; resolverServers: Record<string, string>; autoQuality?: boolean;
 }
 function servers(): Record<string, string> {
   try {
@@ -14,7 +14,7 @@ function servers(): Record<string, string> {
 const key = (stage: "source" | "resolver", id: string) => JSON.stringify([stage, id]);
 export function initialPlaybackSelection(pluginId: string): PlaybackSelection {
   const saved = servers();
-  return { streamIndex: 0, resolverStreamIndex: 0, serverId: saved[key("source", pluginId)],
+  return { streamIndex: 0, autoQuality: true, resolverStreamIndex: 0, serverId: saved[key("source", pluginId)],
     resolverServers: Object.fromEntries(Object.entries(saved).flatMap(([entry, value]) => {
       try { const [stage, id] = JSON.parse(entry); return stage === "resolver" && typeof id === "string" ? [[id, value]] : []; } catch { return []; }
     })) };
@@ -27,7 +27,7 @@ export function rememberPlaybackSelection(media: PreparedMedia, selection: Playb
   remember("source", source.pluginId, source.serverId);
   if (resolver) remember("resolver", resolver.pluginId, resolver.serverId);
   try { localStorage.setItem("hpp.playback.servers", JSON.stringify(saved)); } catch { /* Playback remains usable without persistence. */ }
-  return { ...selection, streamIndex: source.streamIndex, serverId: source.serverId || undefined,
+  return { ...selection, autoQuality: false, streamIndex: source.streamIndex, serverId: source.serverId || undefined,
     resolverId: media.choices.resolverRoute?.forced ? undefined : resolver?.pluginId,
     resolverHost: media.choices.resolverRoute?.host,
     resolverStreamIndex: resolver?.streamIndex || 0,

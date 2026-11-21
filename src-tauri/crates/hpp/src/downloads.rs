@@ -32,6 +32,22 @@ pub struct DownloadRecord {
     pub episode_index: Option<u64>,
     #[serde(default)]
     pub poster: Option<String>,
+    #[serde(default)]
+    pub quality: Option<String>,
+    #[serde(default)]
+    pub stream_index: usize,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    #[serde(default)]
+    pub resolver_id: Option<String>,
+    #[serde(default)]
+    pub resolver_host: Option<String>,
+    #[serde(default)]
+    pub resolver_stream_index: usize,
+    #[serde(default)]
+    pub resolver_servers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub auto_quality: bool,
     pub status: String,
     pub done: usize,
     pub total: usize,
@@ -145,6 +161,14 @@ impl PluginManager {
             episode_label: p["episodeLabel"].as_str().unwrap_or("").chars().take(200).collect(),
             episode_index: p["episodeIndex"].as_u64(),
             poster: p["poster"].as_str().filter(|value| value.starts_with("data:image/") && value.len() <= 2 * 1024 * 1024).map(String::from),
+            quality: p["quality"].as_str().map(|value| value.chars().take(80).collect()),
+            stream_index: p["streamIndex"].as_u64().unwrap_or(0) as usize,
+            server_id: p["serverId"].as_str().filter(|value| !value.is_empty()).map(String::from),
+            resolver_id: p["resolverId"].as_str().filter(|value| !value.is_empty()).map(String::from),
+            resolver_host: p["resolverHost"].as_str().filter(|value| !value.is_empty()).map(String::from),
+            resolver_stream_index: p["resolverStreamIndex"].as_u64().unwrap_or(0) as usize,
+            resolver_servers: serde_json::from_value(p["resolverServers"].clone()).unwrap_or_default(),
+            auto_quality: p["autoQuality"].as_bool().unwrap_or(false),
             status: "queued".into(), done: 0, total: 0, bytes: 0,
             format: "hls".into(), root: 0, kinds: BTreeMap::new(), content_types: BTreeMap::new(), error: None,
             created_at: crate::store::now(),
@@ -201,9 +225,14 @@ impl PluginManager {
             "codecs": codecs,
         });
         if let Some(playlist) = &record.playlist_id { args["playlistId"] = json!(playlist); }
+        if let Some(server) = &record.server_id { args["serverId"] = json!(server); }
+        if record.auto_quality { args["autoQuality"] = json!(true); }
         let selection = PlaybackSelection {
-            stream_index: 0,
-            ..Default::default()
+            stream_index: record.stream_index,
+            resolver_id: record.resolver_id.clone(),
+            resolver_host: record.resolver_host.clone(),
+            resolver_servers: record.resolver_servers.clone(),
+            resolver_stream_index: record.resolver_stream_index,
         };
         let prepared = self.prepare_media_selected(&record.plugin_id, args, selection, request_id).await?;
         self.downloads.update(id, |record| { record.format = prepared.format.clone(); })?;

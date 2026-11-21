@@ -369,3 +369,7 @@
 .hpp-download-picker[open] { display: grid; }
 .hpp-download-picker::backdrop { background: #0009; }
 .hpp-download-picker { border: 0; margin: 0; padding: 20px; width: 100%; max-width: none; max-height: none; background: #0008; }
+.hpp-download-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 2px; }
+.hpp-download-pager span { color: var(--p-mut); font-size: 11.5px; }
+.hpp-download-pager button { padding: 5px 9px; border-radius: var(--r-sm); border: 1px solid var(--surface-border); background: var(--p-s2); color: var(--p-on); font-size: 11.5px; }
+.hpp-download-pager button:disabled { opacity: .35; }

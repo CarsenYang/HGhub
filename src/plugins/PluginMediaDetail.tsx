@@ -289,7 +289,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     return()=>{live=false;};
   }, [!!detail, start, active, canPlay, playbackRequested]);
   const selectPlayback = (update: Partial<PlaybackSelection>) => {
-    const c = current.current; if (c) void play(c.ep, "switch", c.playlistId, { ...selection.current, ...update });
+    const c = current.current; if (c) void play(c.ep, "switch", c.playlistId, { ...selection.current, ...update, autoQuality: false });
   };
   const failed = () => {
     if (busy) return;
@@ -413,6 +413,11 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       title: `${d.title} · ${episodeLabel}`,
       mediaTitle: d.title, episodeLabel, episodeIndex: ep.episodeNumber ?? ep.index,
       poster: posterData || undefined,
+      streamIndex: selection.current.streamIndex, serverId: selection.current.serverId,
+      resolverId: selection.current.resolverId, resolverHost: selection.current.resolverHost,
+      resolverStreamIndex: selection.current.resolverStreamIndex, resolverServers: selection.current.resolverServers,
+      autoQuality: selection.current.autoQuality !== false,
+      quality: choices?.source.streams.find(stream => stream.index === selection.current.streamIndex)?.label || (selection.current.autoQuality !== false ? "自动 · 最高清晰度" : undefined),
     });
     return true;
   };
@@ -469,7 +474,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       {episodesPanel}
       {detail && <div className="hg-detail-secondary"><button aria-pressed={!!entry?.tracking} onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking ? "已追更" : "追更这部作品"}</button><details><summary>更多作品信息</summary><MediaInteractions plugin={plugin} detail={detail}/><button onClick={manage}>管理此片源</button></details></div>}
     </MediaDetailSheet>}
-    {downloadPickerOpen && <DownloadPicker episodes={(currentList?.episodes||[]).slice(episodePage*50,(episodePage+1)*50)} page={episodePage} pageCount={Math.ceil((currentList?.episodes.length||0)/50)} onClose={()=>setDownloadPickerOpen(false)} onDownload={(episodes)=>void downloadSelected(episodes)} busy={downloadBusy}/>}
+    {downloadPickerOpen && <DownloadPicker episodes={currentList?.episodes||[]} onClose={()=>setDownloadPickerOpen(false)} onDownload={(episodes)=>void downloadSelected(episodes)} busy={downloadBusy}/>}
     {switching&&detail&&active&&<SourceSwitcher plugin={plugin} detail={detail} previousEpisode={current.current?.ep} getPosition={()=>position.current} beforeSwitch={save} onConfirm={onSwitch} onClose={()=>setSwitching(false)}/>}
   </div>;
 }

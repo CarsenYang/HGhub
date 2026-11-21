@@ -9,6 +9,14 @@ export interface DownloadRecord {
   episodeLabel?: string;
   episodeIndex?: number;
   poster?: string;
+  quality?: string;
+  autoQuality?: boolean;
+  streamIndex?: number;
+  serverId?: string;
+  resolverId?: string;
+  resolverHost?: string;
+  resolverStreamIndex?: number;
+  resolverServers?: Record<string, string>;
   status: string;
   done: number;
   total: number;
