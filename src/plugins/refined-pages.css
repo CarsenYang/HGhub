@@ -288,7 +288,7 @@
 .hpp-plugins-page .plugin-distribution-grid>.hpp-error {grid-column:1/-1}
 .hpp-plugins-page .hpp-import>.hpp-distribution-buttons {margin-top:16px;gap:10px}
 .hpp-plugins-page .hpp-distribution-location {gap:8px;flex-wrap:nowrap}
-.hpp-plugins-page .hpp-distribution-location input {width:0;min-width:0;font-size:12px}
+.hpp-plugins-page .hpp-distribution-location input {flex:1 1 180px;width:auto;min-width:0;font-size:12px}
 .hpp-plugins-page .hpp-distribution-location button {background:var(--p-primary);color:var(--p-on-primary);font-size:12px}
 .hpp-plugins-page .plugin-local-import>.hpp-distribution-buttons {display:flex;flex-direction:column;align-items:stretch;gap:4px}
 .hpp-plugins-page .plugin-local-import button {font-size:13px;justify-content:flex-start;background:transparent;color:var(--p-on)}
@@ -296,7 +296,7 @@
 .hpp-plugins-page .plugin-local-import summary {cursor:pointer;padding:8px;font-size:13px}
 .hpp-plugins-page .plugin-local-import textarea {width:100%;height:150px;padding:10px;background:var(--p-s2);border-radius:6px;margin-top:8px;font-family:monospace}
 @media(min-width:1280px) {.hpp-plugins-page .refined-plugin-detail .hpp-options {display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:16px;align-items:start}.hpp-plugins-page .hpp-options>.hpp-forms {grid-column:1;grid-row:1/span 8}.hpp-plugins-page .hpp-options>.hpp-setting {grid-column:2;margin:0}.hpp-plugins-page .hpp-options>button {grid-column:2}.hpp-plugins-page .hpp-options>.hpp-error {grid-column:1/-1}}
-@media(max-width:900px) {.hpp-plugins-page .plugin-distribution-grid {padding:12px 0;display:flex;flex-direction:column}.hpp-plugins-page .plugin-distribution-grid>section {width:100%}.hpp-plugins-page .hpp-import {order:-2}.hpp-plugins-page .hpp-distribution-preview {order:-1}}
+@media(max-width:900px) {.hpp-plugins-page .hpp-distribution-location {flex-wrap:wrap}.hpp-plugins-page .hpp-distribution-location input {flex:1 1 100%;width:100%}.hpp-plugins-page .plugin-distribution-grid {padding:12px 0;display:flex;flex-direction:column}.hpp-plugins-page .plugin-distribution-grid>section {width:100%}.hpp-plugins-page .hpp-import {order:-2}.hpp-plugins-page .hpp-distribution-preview {order:-1}}
 /* Library toolbar and tracked titles follow the same density as the reference. */
 .hpp-library-page .library-subtitle {font-size:12px;color:var(--p-dim);margin-top:4px}
 .hpp-library-page .library-plugin-entry {margin-left:auto;background:var(--p-s1);border:1px solid var(--surface-border);font-size:12px;padding:8px 12px;white-space:nowrap}
