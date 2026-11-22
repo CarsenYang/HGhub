@@ -422,3 +422,11 @@
   .hpp-download-picker { padding: 12px; }
   .hpp-download-picker > div { width: calc(100vw - 24px); height: calc(100dvh - 72px); max-height: calc(100dvh - 72px); padding: 14px; }
 }
+/* Keep row-layout posters at a stable size; the generic button min-width:0 used to shrink them. */
+.hpp-layout-row .hpp-cards { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 12px; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.hpp-page .hpp-layout-row .hpp-cards > button.hpp-media-card { flex: 0 0 148px; width: 148px; min-width: 148px; max-width: 180px; scroll-snap-align: start; }
+.hpp-layout-banner .hpp-cards { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 12px; }
+.hpp-page .hpp-layout-banner .hpp-cards > button.hpp-media-card { flex: 0 0 78%; min-width: 78%; max-width: 86%; scroll-snap-align: start; }
+@media (max-width: 560px) {
+  .hpp-page .hpp-layout-row .hpp-cards > button.hpp-media-card { flex-basis: 132px; width: 132px; min-width: 132px; }
+}

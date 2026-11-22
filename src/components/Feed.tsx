@@ -168,21 +168,28 @@ export default function Feed({media, position, active=true, preparing=false, err
   /* 监听手机屏幕横竖屏变化：物理横置手机时自动进入全屏，竖回时自动退出全屏 */
   useEffect(() => {
     if (isDesktop) return undefined;
-    const onViewportChange = () => {
-      const isLand = window.innerWidth > window.innerHeight;
-      setVpLandscape((prev) => {
-        if (prev !== isLand && active && !preview) {
+    const mountedAt = Date.now();
+    let orientationTimer: number | undefined;
+    const updateViewport = () => setVpLandscape(window.innerWidth > window.innerHeight);
+    const onResize = () => updateViewport();
+    const onOrientation = () => {
+      window.clearTimeout(orientationTimer);
+      /* iOS sometimes fires orientationchange before the new dimensions settle. */
+      orientationTimer = window.setTimeout(() => {
+        const isLand = window.innerWidth > window.innerHeight;
+        setVpLandscape(isLand);
+        if (Date.now() - mountedAt > 1200 && active && !preview && !document.hidden) {
           setFs(isLand);
           keepPlayingThroughTransition();
         }
-        return isLand;
-      });
+      }, 120);
     };
-    window.addEventListener("resize", onViewportChange);
-    window.addEventListener("orientationchange", onViewportChange);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onOrientation);
     return () => {
-      window.removeEventListener("resize", onViewportChange);
-      window.removeEventListener("orientationchange", onViewportChange);
+      window.clearTimeout(orientationTimer);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onOrientation);
     };
   }, [isDesktop, active, preview, setFs, keepPlayingThroughTransition]);
 
