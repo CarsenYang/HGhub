@@ -89,6 +89,43 @@ pub struct PlaybackSelection {
     pub resolver_servers: BTreeMap<String, String>,
     pub resolver_stream_index: usize,
 }
+fn parse_quality_label(label: &str) -> u64 {
+    let lower = label.to_ascii_lowercase();
+    if lower.contains("4k") || lower.contains("2160") { return 2160; }
+    for (text, height) in [
+        ("1440", 1440), ("1080", 1080), ("720", 720), ("576", 576),
+        ("540", 540), ("480", 480), ("360", 360), ("240", 240),
+    ] {
+        if lower.contains(text) { return height; }
+    }
+    0
+}
+fn stream_height(stream: &Value) -> u64 {
+    stream["height"].as_u64()
+        .or_else(|| stream["height"].as_str().and_then(|value| value.parse().ok()))
+        .or_else(|| stream["resolution"].as_str().and_then(|value| {
+            let lower = value.to_ascii_lowercase();
+            lower.split(|ch: char| !ch.is_ascii_digit()).filter_map(|part| part.parse::<u64>().ok()).max()
+        }))
+        .unwrap_or(0)
+        .max(parse_quality_label(stream["label"].as_str().unwrap_or("")))
+}
+fn stream_bitrate(stream: &Value) -> u64 {
+    stream["bitrate"].as_u64()
+        .or_else(|| stream["bitrate"].as_str().and_then(|value| value.parse().ok()))
+        .unwrap_or(0)
+}
+fn best_stream_index(streams: &[Value]) -> Option<usize> {
+    let mut best: Option<(usize, (u64, u64))> = None;
+    for (index, stream) in streams.iter().enumerate() {
+        let score = (stream_height(stream), stream_bitrate(stream));
+        if best.map_or(true, |(_, current)| score > current) {
+            best = Some((index, score));
+        }
+    }
+    best.map(|(index, _)| index)
+}
+
 fn stream_choices(playback: &Value) -> Value {
     json!(playback["streams"]
         .as_array()
@@ -516,19 +553,15 @@ impl PluginManager {
         }
         let mut selection = selection;
         if selection.auto_quality {
-            if let Some((index, _)) = playback["streams"].as_array().and_then(|streams| {
-                streams.iter().enumerate().max_by_key(|(_, stream)| {
-                    (stream["height"].as_u64().unwrap_or(0), stream["bitrate"].as_u64().unwrap_or(0))
-                })
-            }) { selection.stream_index = index; }
+            if let Some(index) = playback["streams"].as_array().and_then(|streams| best_stream_index(streams)) {
+                selection.stream_index = index;
+            }
         }
         let mut selected = playback["streams"].get(selection.stream_index).cloned();
         if selected.is_none() {
             let fallback = playback["streams"].as_array().and_then(|streams| {
-                streams.iter().enumerate().max_by_key(|(_, stream)| {
-                    (stream["height"].as_u64().unwrap_or(0), stream["bitrate"].as_u64().unwrap_or(0))
-                })
-            }).map(|(index, stream)| { selection.stream_index = index; stream.clone() });
+                best_stream_index(streams).map(|index| (index, streams[index].clone()))
+            }).map(|(index, stream)| { selection.stream_index = index; stream });
             selected = fallback;
         }
         let mut selected = selected.ok_or_else(|| PluginError::invalid("播放流序号不存在"))?;
