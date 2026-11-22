@@ -12,7 +12,7 @@
  *   node scripts/sync-android-icons.mjs
  *   （tauri.conf.json 的 beforeBuildCommand 已自动调用，一般不用手动跑）
  */
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,4 +30,11 @@ if (!existsSync(dest)) {
 }
 
 cpSync(src, dest, { recursive: true, force: true });
+// tauri.conf.json uses an ASCII product name for native build stability;
+// keep the Android launcher label localized.
+const strings = join(dest, "values", "strings.xml");
+if (existsSync(strings)) {
+  const xml = readFileSync(strings, "utf8");
+  writeFileSync(strings, xml.replace(/(<string name="app_name">)[^<]*(<\/string>)/, "$1果粉播放器$2"));
+}
 console.log(`[icons] 安卓图标已同步 → ${dest}`);
