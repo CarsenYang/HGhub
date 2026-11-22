@@ -122,6 +122,9 @@ jobs:
       - name: 生成 Android 工程
         run: pnpm tauri android init --ci
 
+      - name: 启用 Android TV 启动入口
+        run: node scripts/prepare-android-tv.mjs
+
       - name: 编译 APK（按 ABI 分包）
         run: pnpm tauri android build --apk --split-per-abi --target aarch64 armv7 x86_64
 
@@ -152,6 +155,7 @@ jobs:
               --v4-signing-enabled false \
               --out "$out" "$f"
             "$APKSIGNER" verify --print-certs "$out" | head -3
+            case "$abi" in *arm64*) cp "$out" "artifacts/GuofenPlayer_${VERSION}_TV.apk" ;; esac
             found=$((found+1))
           done
           rm -f "$KS"
