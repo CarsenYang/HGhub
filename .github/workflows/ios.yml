@@ -66,6 +66,8 @@ jobs:
       - name: 初始化 iOS Xcode 工程并补 Info.plist
         run: |
           pnpm tauri ios init --ci
+          pnpm tauri icon src-tauri/icons/source.png --ios-color "#ffffff"
+          node scripts/sync-ios-icons.mjs
           count=0
           for plist in $(find src-tauri/gen/apple -name "Info.plist" 2>/dev/null); do
             count=$((count + 1))

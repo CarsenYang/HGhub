@@ -3,6 +3,7 @@ set -euo pipefail
 
 VERSION="${1:?Usage: build-ios-unsigned.sh VERSION}"
 ROOT="$(pwd)"
+node scripts/sync-ios-icons.mjs
 LOG="$ROOT/ios-build-session.log"
 ADDR_FILE="$(node -p "require('os').tmpdir() + '/' + require('./src-tauri/tauri.conf.json').identifier + '-server-addr'")"
 mkdir -p artifacts
