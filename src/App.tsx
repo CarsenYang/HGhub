@@ -19,7 +19,7 @@ import { pendingUpdates } from "./plugins/updateClient";
 import "./plugins/plugins.css";
 import "./plugins/shell.css";
 import "./plugins/legacy-adapter.css";
-import "./plugins/refined-pages.css";
+import "./plugins/refined-search.css";
 import "./plugins/watch-experience.css";
 import HomePage from "./plugins/HomePage";
 import { runBack } from "./back";
