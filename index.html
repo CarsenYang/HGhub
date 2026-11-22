@@ -2,12 +2,19 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta id="viewport" name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#1a1a1a" />
     <title>果粉播放器 · 插件视频播放器</title>
     <script>
+      // VIDAA/TV WebViews can report a tiny device-width even when the WebView
+      // itself is 1920 px wide. Pin a 960 CSS-px layout viewport on TV.
+      try {
+        if (/Android TV|VIDAA_TV|Google TV|BRAVIA|AFT[A-Z]|SmartTV|TV\b/i.test(navigator.userAgent)) {
+          document.getElementById("viewport").setAttribute("content", "width=960, initial-scale=1.0, viewport-fit=cover, user-scalable=no");
+        }
+      } catch (e) {}
       try {
         if (JSON.parse(localStorage.getItem("hpp.theme") || '"dark"') === "light") document.documentElement.classList.add("theme-light");
       } catch (e) {}
