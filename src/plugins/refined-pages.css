@@ -300,7 +300,7 @@
 /* Library toolbar and tracked titles follow the same density as the reference. */
 .hpp-library-page .library-subtitle {font-size:12px;color:var(--p-dim);margin-top:4px}
 .hpp-library-page .library-plugin-entry {margin-left:auto;background:var(--p-s1);border:1px solid var(--surface-border);font-size:12px;padding:8px 12px;white-space:nowrap}
-.hpp-library-page>header>button:last-child {margin-left:8px}
+.hpp-library-page>header>button:last-child {margin-left:auto}
 .hpp-library-page .library-control-bar {display:flex;align-items:center;gap:10px;padding:10px;background:var(--p-s1);border:1px solid var(--surface-border);border-radius:8px;margin-bottom:24px;flex-wrap:wrap}
 .hpp-library-page .library-control-bar .hpp-library-tabs {border:0;margin:0;padding:3px;background:var(--p-s3);gap:2px}
 .hpp-library-page .library-control-bar .hpp-library-tabs button {font-size:12px;padding:6px 10px;white-space:nowrap}
