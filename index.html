@@ -26,11 +26,24 @@
       #boot-fallback span { max-width: 620px; color: #b4b4b4; font-size: 14px; white-space: pre-wrap; }
     </style>
     <script>
+      function showBootError(message) {
+        var el = document.querySelector('#boot-fallback span');
+        var panel = document.getElementById('boot-fallback');
+        if (el) el.textContent = '启动错误：' + message + '\nWebView：' + navigator.userAgent;
+        if (panel) panel.style.display = 'grid';
+      }
+      window.addEventListener('error', function (event) {
+        showBootError(event.message || '脚本加载失败');
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event.reason;
+        showBootError(String(reason && (reason.stack || reason.message) || reason));
+      });
       window.setTimeout(function () {
         var root = document.getElementById('root');
         if (root && root.childElementCount === 0) {
           var el = document.querySelector('#boot-fallback span');
-          if (el) el.textContent = 'WebView 信息：' + navigator.userAgent;
+          if (el) el.textContent = '页面未渲染。WebView 信息：' + navigator.userAgent;
         }
       }, 8000);
     </script>
