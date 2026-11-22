@@ -1,5 +1,5 @@
 /* Android TV / large-screen mode: larger targets, wider grids, strong D-pad focus. */
-.is-tv .hpp-content { max-width: 1720px; padding: 24px 56px 56px; }
+.is-tv .hpp-content { max-width: none; width: 100%; padding: 24px 56px 56px; }
 .is-tv .hpp-home-page .hpp-content { padding-top: 8px; }
 .is-tv .hpp-home-heading { padding: 34px 56px 14px; }
 .is-tv .hpp-home-heading h1 { font-size: 34px; }

@@ -15,7 +15,10 @@ if (!existsSync(manifest)) {
 }
 let xml = readFileSync(manifest, "utf8");
 if (!xml.includes('android.software.leanback')) {
-  xml = xml.replace(/(<manifest\b[^>]*>)/, `$1\n    <uses-feature android:name="android.software.leanback" android:required="false"/>\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>`);
+  xml = xml.replace(/(<manifest\b[^>]*>)/, `$1\n    <uses-feature android:name="android.software.leanback" android:required="false"/>\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>\n    <supports-screens android:smallScreens="true" android:normalScreens="true" android:largeScreens="true" android:xlargeScreens="true" android:anyDensity="true"/>`);
+}
+if (!xml.includes('android:resizeableActivity=')) {
+  xml = xml.replace(/<activity\b/, '<activity android:resizeableActivity="false" android:screenOrientation="landscape"');
 }
 if (!xml.includes('android:banner=')) {
   xml = xml.replace(/<application\b/, '<application\n        android:banner="@drawable/tv_banner"');
