@@ -23,6 +23,7 @@
     <style>
       #boot-fallback { position: fixed; inset: 0; display: none; place-items: center; align-content: center; gap: 10px; padding: 24px; background: #1b1b1b; color: #f3f3f3; font: 16px/1.5 sans-serif; text-align: center; }
       #root:empty + #boot-fallback { display: grid; }
+      #root:not(:empty) + #boot-fallback { display: none !important; }
       #boot-fallback span { max-width: 620px; color: #b4b4b4; font-size: 14px; white-space: pre-wrap; }
     </style>
     <script>
