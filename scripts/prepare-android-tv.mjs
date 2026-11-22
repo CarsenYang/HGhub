@@ -50,8 +50,12 @@ if (activity) {
   let source = readFileSync(activity, "utf8");
   if (!source.includes("onWebViewCreate")) {
     if (!source.includes("import android.webkit.WebView")) {
-      source = source.replace(/(package\s+[^\n]+\n)/, "$1\nimport android.view.ViewGroup\nimport android.webkit.WebView\n");
+      source = source.replace(/(package\s+[^\n]+\n)/, "$1\nimport android.view.View\nimport android.view.ViewGroup\nimport android.webkit.WebView\n");
     }
+    source = source.replace(
+      /(super\.onCreate\(savedInstanceState\))/,
+      `$1\n    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY`,
+    );
     const override = `
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
