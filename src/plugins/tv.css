@@ -1,0 +1,58 @@
+/* Android TV / large-screen mode: larger targets, wider grids, strong D-pad focus. */
+.is-tv .hpp-content { max-width: 1720px; padding: 24px 56px 56px; }
+.is-tv .hpp-home-page .hpp-content { padding-top: 8px; }
+.is-tv .hpp-home-heading { padding: 34px 56px 14px; }
+.is-tv .hpp-home-heading h1 { font-size: 34px; }
+.is-tv .hpp-home-heading p { font-size: 14px; }
+.is-tv .hpp-home-tools button { min-height: 46px; font-size: 14px; padding: 9px 16px; }
+.is-tv .hpp-header { padding: 30px 56px 22px; }
+.is-tv .hpp-header h1 { font-size: 31px; }
+.is-tv .hpp-section-title { margin: 32px 0 20px; }
+.is-tv .hpp-section-title h2 { font-size: 21px; }
+.is-tv .hpp-cards { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 30px 20px; }
+.is-tv .hpp-media-card strong { font-size: 16px; margin-top: 9px; }
+.is-tv .hpp-media-card p { font-size: 13px; }
+.is-tv .hpp-poster > span { font-size: 32px; }
+.is-tv .hpp-layout-row .hpp-cards > button.hpp-media-card { flex-basis: 190px; width: 190px; min-width: 190px; max-width: 210px; }
+.is-tv .hpp-layout-banner .hpp-cards > button.hpp-media-card { flex-basis: 48%; min-width: 48%; }
+.is-tv .hpp-library-page .hpp-local-library { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 30px 20px; }
+.is-tv .hpp-download-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 28px 20px; }
+.is-tv .hpp-download-detail-cover { width: 190px; flex-basis: 190px; }
+.is-tv .hpp-download-detail-info h2 { font-size: 30px; }
+.is-tv .hpp-download-detail-info p { font-size: 14px; }
+.is-tv .hpp-download-picker > div { width: min(760px, calc(100vw - 120px)); height: min(760px, calc(100dvh - 120px)); max-height: calc(100dvh - 120px); padding: 24px; }
+.is-tv .hpp-download-picker header h2 { font-size: 22px; }
+.is-tv .hpp-download-episodes label { min-height: 46px; font-size: 15px; }
+.is-tv .hpp-mobile-nav { padding: 8px 16px max(8px, env(safe-area-inset-bottom)); }
+.is-tv .hpp-mobile-nav button { min-height: 64px; font-size: 13px; gap: 6px; }
+.is-tv .hpp-library-tabs button { font-size: 16px; padding: 15px 14px; }
+.is-tv .hpp-library-toolbar { font-size: 14px; }
+.is-tv .hpp-library-plugins strong { font-size: 16px; }
+.is-tv .hpp-library-plugins small { font-size: 13px; }
+.is-tv .hpp-local-entry h3 { font-size: 16px; }
+.is-tv .hpp-local-entry p { font-size: 13px; }
+.is-tv .hpp-empty h2 { font-size: 24px; }
+.is-tv .hpp-empty p { font-size: 15px; }
+.is-tv .hpp-page button, .is-tv .hpp-page input, .is-tv .hpp-page select, .is-tv .hpp-page textarea { font-size: 15px; }
+.is-tv .hpp-page button:not(.hpp-media-card):not(.hpp-download-card) { min-height: 44px; }
+.is-tv .hpp-page :is(button, input, select, textarea, summary):focus-visible,
+.is-tv .hg-player-ui button:focus-visible {
+  outline: 4px solid var(--p-primary) !important;
+  outline-offset: 4px !important;
+  border-radius: 8px;
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--p-primary) 22%, transparent);
+}
+.is-tv .hg-watch-heading { padding: 22px 40px 48px; }
+.is-tv .hg-watch-title h1 { font-size: 28px; }
+.is-tv .hg-watch-title p { font-size: 16px; }
+.is-tv .hg-player-ui button { min-width: 48px; min-height: 48px; }
+.is-tv .hg-player-ui small { font-size: 12px; }
+.is-tv .refined-search .refined-search-console { margin: 0 56px; }
+.is-tv .refined-search-scroll { padding: 16px 56px 40px; }
+.is-tv .refined-search .legacy-search-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.is-tv .refined-search .legacy-search-form { height: 52px; }
+.is-tv .refined-search .refined-search-submit { font-size: 15px; padding: 9px 18px; }
+.is-tv .refined-view-toggle button { padding: 9px 16px; font-size: 14px; }
+.is-tv .refined-source-row { min-height: 70px; }
+.is-tv .refined-source-row strong { font-size: 16px; }
+.is-tv .refined-source-row small { font-size: 13px; }

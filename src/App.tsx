@@ -21,14 +21,19 @@ import "./plugins/shell.css";
 import "./plugins/legacy-adapter.css";
 import "./plugins/refined-search.css";
 import "./plugins/watch-experience.css";
+import "./plugins/tv.css";
 import HomePage from "./plugins/HomePage";
 import { runBack } from "./back";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { startPrecache } from "./plugins/cacheEngine";
+import { detectTv, useTvNavigation } from "./tv";
 const scrollPositions = new Map<string, number>();
 export default function App() { return <HostProvider><Application/></HostProvider>; }
 function Application() {
   const app=useStore(),host=useHost(),[collapsed,setCollapsed]=useState(false),top=app.stack[app.stack.length-1];
+  const tv = host.prefs.tvMode || detectTv();
+  useTvNavigation(tv);
+  useEffect(() => { document.documentElement.classList.toggle("is-tv", tv); return () => document.documentElement.classList.remove("is-tv"); }, [tv]);
   const [refreshEpoch,setRefreshEpoch]=useState(0),[pullDistance,setPullDistance]=useState(0),[refreshing,setRefreshing]=useState(false);
   const [adultHint,setAdultHint]=useState(() => { try { return !localStorage.getItem("hpp.adultHintShown"); } catch { return false; } });
   const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
