@@ -5,8 +5,8 @@
       {
         "label": "main",
         "title": "果粉播放器",
-        "width": 1920,
-        "height": 1080,
+        "width": 960,
+        "height": 540,
         "decorations": false,
         "resizable": true,
         "center": true,
