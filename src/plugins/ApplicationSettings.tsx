@@ -147,7 +147,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         </Setting>
       </Section>
       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
-      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器" onTitleClick={tapVersion}>{host.prefs.mature && <button onClick={() => host.setPrefs({ mature: false })}>关闭成人内容</button>}</Setting><AppUpdateSetting/></Section>
+      <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`果粉播放器 ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器" onTitleClick={tapVersion}>{host.prefs.mature && <button onClick={() => host.setPrefs({ mature: false })}>关闭成人内容</button>}</Setting><AppUpdateSetting/></Section>
     </div></div>
     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
   </div>;

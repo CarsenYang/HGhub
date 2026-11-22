@@ -68,7 +68,7 @@ xcodebuild build \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee "$ROOT/xcodebuild.log"
 echo '=== xcodebuild finished ==='
 
-APP="$ROOT/build_output/Build/Products/release-iphoneos/HGhub.app"
+APP=$(find "$ROOT/build_output/Build/Products/release-iphoneos" -maxdepth 1 -name "*.app" -print -quit)
 EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
 test -s "$APP/$EXECUTABLE"
 file "$APP/$EXECUTABLE" | grep 'Mach-O.*arm64'
@@ -90,7 +90,7 @@ done
 PACKAGE_DIR=$(mktemp -d)
 mkdir -p "$PACKAGE_DIR/Payload"
 cp -R "$APP" "$PACKAGE_DIR/Payload/"
-IPA="$ROOT/artifacts/HGhub_${VERSION}_ios.ipa"
+IPA="$ROOT/artifacts/GuofenPlayer_${VERSION}_ios.ipa"
 (cd "$PACKAGE_DIR" && zip -qr "$IPA" Payload)
 unzip -tq "$IPA"
 ls -lh "$IPA"

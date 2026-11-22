@@ -58,9 +58,9 @@ jobs:
           if (-not (Test-Path $bin)) {
             $bin = (Get-ChildItem "src-tauri/target/release" -Filter *.exe | Select-Object -First 1).FullName
           }
-          Copy-Item $bin "artifacts/HGhub.exe"
-          Compress-Archive -Path "artifacts/HGhub.exe" -DestinationPath "artifacts/HGhub_${v}_x64_portable.zip" -Force
-          Remove-Item "artifacts/HGhub.exe"
+          Copy-Item $bin "artifacts/GuofenPlayer.exe"
+          Compress-Archive -Path "artifacts/GuofenPlayer.exe" -DestinationPath "artifacts/GuofenPlayer_${v}_x64_portable.zip" -Force
+          Remove-Item "artifacts/GuofenPlayer.exe"
           Get-ChildItem artifacts | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
@@ -145,7 +145,7 @@ jobs:
           found=0
           for f in $(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk'); do
             abi="$(basename "$(dirname "$(dirname "$f")")")"
-            out="artifacts/HGhub_${VERSION}_${abi}.apk"
+            out="artifacts/GuofenPlayer_${VERSION}_${abi}.apk"
             "$APKSIGNER" sign \
               --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
               --ks-pass "pass:$STORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
@@ -225,8 +225,10 @@ jobs:
           V="${{ steps.ver.outputs.version }}"
           BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle"
           mkdir -p artifacts
-          cp "$BUNDLE"/dmg/*.dmg "artifacts/HGhub_${V}_${{ matrix.arch }}.dmg"
-          tar -czf "artifacts/HGhub_${V}_${{ matrix.arch }}.app.tar.gz" -C "$BUNDLE/macos" "HGhub.app"
+          cp "$BUNDLE"/dmg/*.dmg "artifacts/GuofenPlayer_${V}_${{ matrix.arch }}.dmg"
+          APP_BUNDLE=$(find "$BUNDLE/macos" -maxdepth 1 -name "*.app" -print -quit)
+          APP_NAME=$(basename "$APP_BUNDLE")
+          tar -czf "artifacts/GuofenPlayer_${V}_${{ matrix.arch }}.app.tar.gz" -C "$BUNDLE/macos" "$APP_NAME"
           ls -lh artifacts/
 
       - name: 上传构建产物
@@ -388,10 +390,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: HGhub ${{ github.ref_name }}
+          name: 果粉播放器 ${{ github.ref_name }}
           body: |
             ## 初期版本说明
-            HGhub 目前处于初期开发阶段，功能和插件接口仍在完善，使用过程中可能遇到问题，欢迎反馈。
+            果粉播放器目前处于初期开发阶段，功能和插件接口仍在完善，使用过程中可能遇到问题，欢迎反馈。
 
             **iOS、macOS 安装包尚未验证可用性。提供构建产物仅供尝试，不代表已完成安装、启动或播放验证。**
 
@@ -404,7 +406,7 @@ jobs:
 
             macOS 构建未经过 Apple 开发者证书签名及公证；若系统拦截，请确认来源后执行：
             ```bash
-            sudo xattr -rd com.apple.quarantine /Applications/HGhub.app
+            sudo xattr -rd com.apple.quarantine /Applications/果粉播放器.app
             ```
           files: artifacts/*
           generate_release_notes: true
