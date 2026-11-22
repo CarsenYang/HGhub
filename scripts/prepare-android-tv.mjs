@@ -3,7 +3,7 @@
  * Make the generated Android project launchable from Android TV.
  * Run after `tauri android init` and before `tauri android build`.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +31,47 @@ if (!xml.includes('android.intent.category.LEANBACK_LAUNCHER')) {
   }
 }
 writeFileSync(manifest, xml);
+
+function findFile(directory, name) {
+  for (const entry of readdirSync(directory)) {
+    const path = join(directory, entry);
+    if (statSync(path).isDirectory()) {
+      const found = findFile(path, name);
+      if (found) return found;
+    } else if (entry === name) {
+      return path;
+    }
+  }
+  return null;
+}
+const javaRoot = join(root, "src-tauri", "gen", "android", "app", "src", "main", "java");
+const activity = findFile(javaRoot, "MainActivity.kt");
+if (activity) {
+  let source = readFileSync(activity, "utf8");
+  if (!source.includes("onWebViewCreate")) {
+    if (!source.includes("import android.webkit.WebView")) {
+      source = source.replace(/(package\s+[^\n]+\n)/, "$1\nimport android.view.ViewGroup\nimport android.webkit.WebView\n");
+    }
+    const override = `
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.settings.useWideViewPort = true
+    webView.settings.loadWithOverviewMode = true
+    webView.settings.setSupportZoom(false)
+    webView.layoutParams = ViewGroup.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+    webView.requestLayout()
+  }
+`;
+    const end = source.lastIndexOf("}");
+    source = source.slice(0, end) + override + source.slice(end);
+    writeFileSync(activity, source);
+    console.log("[android-tv] MainActivity WebView fill patched");
+  }
+}
+
 const res = join(root, "src-tauri", "gen", "android", "app", "src", "main", "res", "drawable-nodpi");
 mkdirSync(res, { recursive: true });
 copyFileSync(join(root, "src-tauri", "icons", "android-tv-banner.png"), join(res, "tv_banner.png"));
