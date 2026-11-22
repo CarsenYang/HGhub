@@ -79,8 +79,12 @@ jobs:
           BT="$(ls "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
           APPSIGNER="$ANDROID_SDK_ROOT/build-tools/$BT/apksigner"
           mkdir -p artifacts
-          APK="$(find src-tauri/gen/android/app/build/outputs/apk -path '*arm64-v8a*' -name '*-release*.apk' | head -1)"
-          test -n "$APK"
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk' | head -1)"
+          if [ -z "$APK" ]; then
+            echo "::error::没有找到 release APK"
+            find src-tauri/gen/android/app/build/outputs/apk -type f || true
+            exit 1
+          fi
           "$APPSIGNER" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass "pass:$STORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
             --v4-signing-enabled false --out "artifacts/GuofenPlayer_${VERSION}_TV.apk" "$APK"
