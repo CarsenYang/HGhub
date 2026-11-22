@@ -23,6 +23,3 @@ const ArrayProto = Array.prototype as Array<unknown> & { at?: (index: number) =>
 if (typeof ArrayProto.at !== "function") {
   ArrayProto.at = function (index: number) { return this[index < 0 ? this.length + index : index]; };
 }
-if (typeof Object.hasOwn !== "function") {
-  Object.hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-}
