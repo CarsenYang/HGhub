@@ -24,7 +24,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
-    target: "es2021",
+    target: "es2019",
     minify: "esbuild",
     sourcemap: false,
   },

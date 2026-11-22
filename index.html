@@ -16,6 +16,24 @@
   </head>
   <body>
     <div id="root"></div>
+    <div id="boot-fallback" role="status">
+      <strong>果粉播放器正在启动…</strong>
+      <span>如果长时间停留在黑屏，说明电视的 WebView 可能版本过低或未安装。</span>
+    </div>
+    <style>
+      #boot-fallback { position: fixed; inset: 0; display: none; place-items: center; align-content: center; gap: 10px; padding: 24px; background: #1b1b1b; color: #f3f3f3; font: 16px/1.5 sans-serif; text-align: center; }
+      #root:empty + #boot-fallback { display: grid; }
+      #boot-fallback span { max-width: 620px; color: #b4b4b4; font-size: 14px; white-space: pre-wrap; }
+    </style>
+    <script>
+      window.setTimeout(function () {
+        var root = document.getElementById('root');
+        if (root && root.childElementCount === 0) {
+          var el = document.querySelector('#boot-fallback span');
+          if (el) el.textContent = 'WebView 信息：' + navigator.userAgent;
+        }
+      }, 8000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
