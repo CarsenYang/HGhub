@@ -56,7 +56,8 @@ const httpAsset = (value: ImageRef | undefined): ImageRef | undefined => {
 };
 
 function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: string; open: () => void }) {
-  const image = group.poster || cover;
+  /* 优先用插件封面的高清代理图（与插件页同源），离线取不到时再退回下载时保存的 data URL。 */
+  const image = cover || group.poster;
   /* 与插件页的片库卡片同源：同样的海报尺寸、圆角和字号，按钮不带背景或内边距。 */
   return <article className="hpp-local-entry">
     <button className="hpp-library-cover" onClick={open}>
@@ -70,7 +71,6 @@ function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: st
 function useDownloadCovers(groups: DownloadGroup[]): Record<string, string> {
   const [covers, setCovers] = useState<Record<string, string>>({});
   const requests = useMemo(() => groups.map(group => {
-    if (group.poster) return null;
     const cached = readMediaItem(group.pluginId, group.mediaId);
     const asset = httpAsset(group.cover || cached?.cover || cached?.backdrop);
     return asset ? { key: group.key, pluginId: group.pluginId, asset } : null;
