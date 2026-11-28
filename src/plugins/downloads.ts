@@ -9,6 +9,7 @@ export interface DownloadRecord {
   episodeLabel?: string;
   episodeIndex?: number;
   poster?: string;
+  cover?: string;
   quality?: string;
   autoQuality?: boolean;
   streamIndex?: number;
@@ -32,6 +33,7 @@ export interface DownloadGroup {
   mediaId: string;
   title: string;
   poster?: string;
+  cover?: string;
   items: DownloadRecord[];
 }
 
@@ -40,9 +42,10 @@ export function groupDownloads(records: DownloadRecord[]): DownloadGroup[] {
   const groups = new Map<string, DownloadGroup>();
   for (const record of records) {
     const key = `${record.pluginId}:${record.mediaId}`;
-    const group = groups.get(key) || { key, pluginId: record.pluginId, mediaId: record.mediaId, title: record.mediaTitle || record.title, poster: record.poster, items: [] };
+    const group = groups.get(key) || { key, pluginId: record.pluginId, mediaId: record.mediaId, title: record.mediaTitle || record.title, poster: record.poster, cover: record.cover, items: [] };
     group.items.push(record);
     if (!group.poster && record.poster) group.poster = record.poster;
+    if (!group.cover && record.cover) group.cover = record.cover;
     if (!group.title && record.mediaTitle) group.title = record.mediaTitle;
     groups.set(key, group);
   }

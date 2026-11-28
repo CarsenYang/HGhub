@@ -406,12 +406,13 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     if (!posterData && cover) {
       posterData = await fetchAssetDataUrl(plugin.meta.id, cover) || "";
     }
+    const coverUrl = typeof cover === "string" ? cover : cover?.url;
     const episodeLabel = ep.label || ep.title || `第 ${ep.episodeNumber ?? ep.index} 集`;
     await pluginCommand("downloads.start", {
       pluginId: plugin.meta.id, mediaId, episodeId: ep.id, playlistId: playlist || undefined,
       title: `${d.title} · ${episodeLabel}`,
       mediaTitle: d.title, episodeLabel, episodeIndex: ep.episodeNumber ?? ep.index,
-      poster: posterData || undefined,
+      poster: posterData || undefined, cover: coverUrl,
       streamIndex: quality ? quality.index : selection.current.streamIndex, serverId: selection.current.serverId,
       resolverId: selection.current.resolverId, resolverHost: selection.current.resolverHost,
       resolverStreamIndex: selection.current.resolverStreamIndex, resolverServers: selection.current.resolverServers,

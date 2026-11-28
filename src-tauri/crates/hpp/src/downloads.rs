@@ -32,6 +32,9 @@ pub struct DownloadRecord {
     pub episode_index: Option<u64>,
     #[serde(default)]
     pub poster: Option<String>,
+    /// Original cover asset so the poster can be recovered when the data URL is missing.
+    #[serde(default)]
+    pub cover: Option<String>,
     #[serde(default)]
     pub quality: Option<String>,
     #[serde(default)]
@@ -161,6 +164,7 @@ impl PluginManager {
             episode_label: p["episodeLabel"].as_str().unwrap_or("").chars().take(200).collect(),
             episode_index: p["episodeIndex"].as_u64(),
             poster: p["poster"].as_str().filter(|value| value.starts_with("data:image/") && value.len() <= 2 * 1024 * 1024).map(String::from),
+            cover: p["cover"].as_str().filter(|value| (value.starts_with("https://") || value.starts_with("http://")) && value.len() <= 8192).map(String::from),
             quality: p["quality"].as_str().map(|value| value.chars().take(80).collect()),
             stream_index: p["streamIndex"].as_u64().unwrap_or(0) as usize,
             server_id: p["serverId"].as_str().filter(|value| !value.is_empty()).map(String::from),

@@ -443,3 +443,17 @@
 .hpp-download-picker .hpp-download-episodes label { min-height: 30px; padding: 4px 6px; gap: 4px; font-size: 10.5px; }
 .hpp-download-picker .hpp-download-episodes label input { width: 14px; height: 14px; flex: 0 0 14px; margin: 0; }
 .hpp-download-picker .hpp-download-episodes small { font-size: 8.5px; margin: 0; }
+
+/* 下载海报墙：3 列大海报，标题在图下；选集弹窗约 3/4 屏居中，选集是紧凑按钮。 */
+.hpp-download-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 18px 12px !important; }
+.hpp-download-card .hpp-poster { border-radius: var(--r-md); box-shadow: 0 8px 22px #0002; }
+.hpp-download-card > strong { display: block; margin-top: 8px; font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+@media (min-width: 560px) { .hpp-download-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } }
+@media (min-width: 820px) { .hpp-download-grid { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } }
+.hpp-download-picker[open] { display: flex; align-items: center; justify-content: center; padding: 16px; background: transparent; }
+.hpp-download-picker > div { width: min(560px, 75vw); max-width: 75vw; height: auto; max-height: 75dvh; padding: 16px; }
+.hpp-download-picker .hg-episode-picker { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+.hpp-download-picker .hpp-download-all { border-bottom: 0; padding: 0; }
+.hpp-download-picker .hg-episode-picker .hpp-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; margin: 0; padding: 2px; min-height: 0; max-height: 46dvh; overflow-y: auto; }
+.hpp-download-picker .hg-episode-picker .hpp-episodes button { min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.hpp-download-picker .hg-episode-picker .hpp-episodes button small { font-size: 8px; }

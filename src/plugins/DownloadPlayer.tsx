@@ -5,6 +5,13 @@ import { pluginCommand, pluginError } from "./client";
 import { useStore } from "../store";
 import { useHost } from "./HostContext";
 import type { DownloadRecord } from "./downloads";
+import { readMediaItem } from "./mediaMetadataCache";
+import type { ImageRef } from "./protocol";
+
+const httpCover = (value: ImageRef | undefined): ImageRef | undefined => {
+  const url = typeof value === "string" ? value : value?.url;
+  return url && (url.startsWith("https://") || url.startsWith("http://")) ? value : undefined;
+};
 
 export interface DownloadPlayback { id: string; url: string; format: string; title: string; pluginId: string }
 
@@ -16,20 +23,24 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
   const item = ordered[index], lastProgress = useRef(Date.now()), playing = useRef(false), reloads = useRef(0);
   const positionRef = useRef(0), durationRef = useRef<number | undefined>(undefined), lastSaved = useRef(0), storedItem = useRef<string | null>(null), itemRef = useRef(item);
   const started = useRef(false);
-  useEffect(() => { lastProgress.current = Date.now(); positionRef.current = 0; durationRef.current = undefined; lastSaved.current = 0; storedItem.current = null; itemRef.current = item; started.current = false; }, [item?.id]);
+  useEffect(() => { lastProgress.current = Date.now(); positionRef.current = 0; durationRef.current = undefined; lastSaved.current = 0; itemRef.current = item; started.current = false; }, [item?.id]);
   const persist = async (record: DownloadRecord | undefined, position: number, duration: number | undefined, completed = false) => {
     if (!record) return;
-    if (storedItem.current !== record.id) {
-      await pluginCommand("library.put", { pluginId: record.pluginId, item: {
-        id: record.mediaId, title: record.mediaTitle || record.title, type: "series", cover: record.poster,
-      } });
-      storedItem.current = record.id;
-      await host.refreshLibrary().catch(() => {});
+    const storeKey = `${record.pluginId}:${record.mediaId}`;
+    if (storedItem.current !== storeKey) {
+      const entry = host.library.find(value => value.pluginId === record.pluginId && value.mediaId === record.mediaId);
+      const cached = readMediaItem(record.pluginId, record.mediaId);
+      const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(cached?.cover) || httpCover(cached?.backdrop) || httpCover(record.cover);
+      /* 片库封面必须是 http(s) 资源；下载海报是 data URL，不能写进片库，否则 library.put 会整体失败。 */
+      const item = { id: record.mediaId, title: record.mediaTitle || record.title, type: "series" as const, ...(cover ? { cover } : {}) };
+      await pluginCommand("library.put", { pluginId: record.pluginId, item });
+      storedItem.current = storeKey;
     }
-    await pluginCommand("library.progress.set", {
-      pluginId: record.pluginId, mediaId: record.mediaId, playlistId: record.playlistId,
-      episodeId: record.episodeId, positionSec: position, durationSec: duration, completed,
-    });
+    const args: Record<string, unknown> = { pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId, positionSec: position, completed };
+    if (record.playlistId) args.playlistId = record.playlistId;
+    if (duration !== undefined) args.durationSec = duration;
+    await pluginCommand("library.progress.set", args);
+    await host.refreshLibrary().catch(() => {});
   };
   const saveProgress = (completed = false) => {
     const record = itemRef.current, position = positionRef.current;

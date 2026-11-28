@@ -16,13 +16,9 @@
 .is-tv .hpp-layout-row .hpp-cards > button.hpp-media-card { flex-basis: 190px; width: 190px; min-width: 190px; max-width: 210px; }
 .is-tv .hpp-layout-banner .hpp-cards > button.hpp-media-card { flex-basis: 48%; min-width: 48%; }
 .is-tv .hpp-library-page .hpp-local-library { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 30px 20px; }
-.is-tv .hpp-download-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 28px 20px; }
-.is-tv .hpp-download-detail-cover { width: 190px; flex-basis: 190px; }
-.is-tv .hpp-download-detail-info h2 { font-size: 30px; }
-.is-tv .hpp-download-detail-info p { font-size: 14px; }
-.is-tv .hpp-download-picker > div { width: min(760px, calc(100vw - 120px)); height: min(760px, calc(100dvh - 120px)); max-height: calc(100dvh - 120px); padding: 24px; }
+.is-tv .hpp-download-picker > div { width: min(1100px, 75vw); height: auto; max-height: 75dvh; padding: 24px; }
 .is-tv .hpp-download-picker header h2 { font-size: 22px; }
-.is-tv .hpp-download-episodes label { min-height: 46px; font-size: 15px; }
+.is-tv .hpp-download-picker .hg-episode-picker .hpp-episodes button { min-height: 58px; font-size: 17px; }
 .is-tv .hpp-mobile-nav { padding: 8px 16px max(8px, env(safe-area-inset-bottom)); }
 .is-tv .hpp-mobile-nav button { min-height: 64px; font-size: 13px; gap: 6px; }
 .is-tv .hpp-library-tabs button { font-size: 16px; padding: 15px 14px; }
