@@ -10,9 +10,7 @@ import { checkAppUpdate, type AppRelease } from "../appUpdates";
 import { useStore } from "../store";
 import { APP_VERSION } from "../environment";
 import { useHost } from "./HostContext";
-import { BrowseFrame, Notice, categoryTreeStats, clearCategoryTree } from "./BrowsePages";
-import { clearMediaMetadata, mediaMetadataStats } from "./mediaMetadataCache";
-import { clearPageCache, pageCacheStats } from "./usePagedPlugin";
+import { BrowseFrame, Notice } from "./BrowsePages";
 import { clearPlaybackTimings, readPlaybackTimings } from "./playbackTiming";
 import { pluginCommand, pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
@@ -22,9 +20,6 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [picker, setPicker] = useState(false);
   const available = playbackSources(host.sources), selected = available.filter(p => host.prefs.homeIds.includes(p.meta.id));
   const visibleLibrary = host.library.filter(e => host.isLibraryEntryVisible(e.pluginId));
-  const [cache, setCache] = useState<{ metadata: number; pages: number; trees: number } | null>(null);
-  const [sourceCache, setSourceCache] = useState<Record<string, { metadata: number; pages: number }>>({});
-  const [cacheBusy, setCacheBusy] = useState(false);
   const [adultGateOpen, setAdultGateOpen] = useState(false);
   const versionTaps = useRef(0), versionTapTimer = useRef<number | undefined>(undefined);
   const tapVersion = () => {
@@ -35,28 +30,11 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   };
   const [timings, setTimings] = useState(() => readPlaybackTimings());
   const [downloadConcurrency, setDownloadConcurrency] = useState(3);
-  const loadCache = async () => {
-    const [metadata, pages, trees] = await Promise.all([Promise.resolve(mediaMetadataStats()), Promise.resolve(pageCacheStats()), Promise.resolve(categoryTreeStats())]);
-    setCache({ metadata: metadata.count, pages: pages.count, trees: trees.count });
-    const per = await Promise.all(host.sources.map(async p => {
-      const [m, pg] = await Promise.all([Promise.resolve(mediaMetadataStats(p.meta.id)), Promise.resolve(pageCacheStats(p.meta.id))]);
-      return [p.meta.id, { metadata: m.count, pages: pg.count }] as const;
-    }));
-    setSourceCache(Object.fromEntries(per));
-  };
-  useEffect(() => { void loadCache(); }, []);
   useEffect(() => { void pluginCommand<{ concurrency: number }>("downloads.config").then(value => setDownloadConcurrency(value.concurrency)).catch(() => {}); }, []);
   const changeDownloadConcurrency = async (value: number) => {
     setDownloadConcurrency(value);
     try { await pluginCommand("downloads.concurrency.set", { concurrency: value }); }
     catch (e) { setError(pluginError(e)); }
-  };
-  const resetCache = async (pluginId?: string) => {
-    if (cacheBusy) return;
-    if (!window.confirm(pluginId ? "清除该片源的列表、元数据和海报缓存，并重新加载？" : "清除全部缓存并重新加载？")) return;
-    setCacheBusy(true);
-    await Promise.all([Promise.resolve(clearMediaMetadata(pluginId)), Promise.resolve(clearPageCache(pluginId)), Promise.resolve(clearCategoryTree(pluginId))]);
-    window.location.reload();
   };
   const request = usePluginRequests(), [resolverPrefs, setResolverPrefs] = useState<Record<string, string>>({}), [clearing, setClearing] = useState(false);
   useEffect(() => { let live = true; void request<Record<string, string>>("resolver.preferences.get").then(p => { if (live) setResolverPrefs(p); }).catch(e => { if (live) setError(pluginError(e)); }); return () => { live = false; }; }, [request]);
@@ -121,17 +99,6 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
         </details>
       </Section>
 
-      <Section title="缓存与元数据">
-        <Setting icon={<IRefresh size={16}/>} title="本地缓存" description={cache ? `元数据 ${cache.metadata} 条 · 列表 ${cache.pages} 页 · 分类树 ${cache.trees} 个` : "正在统计…"}>
-          <button disabled={cacheBusy} onClick={() => void loadCache()}>刷新统计</button>
-        </Setting>
-        {host.sources.map(p => { const sc = sourceCache[p.meta.id]; return <Setting key={p.meta.id} icon={<IGrid size={16}/>} title={p.meta.name} description={sc ? `元数据 ${sc.metadata} 条 · 列表 ${sc.pages} 页` : "正在统计…"}>
-          <button disabled={cacheBusy} onClick={() => void resetCache(p.meta.id)}>重新加载</button>
-        </Setting>; })}
-        <Setting icon={<IRefresh size={16}/>} title="全部缓存" description="清除所有片源的海报、元数据和页面缓存">
-          <button disabled={cacheBusy} onClick={() => void resetCache()}>清除并重载</button>
-        </Setting>
-      </Section>
       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
       <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`果粉播放器 ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器" onTitleClick={tapVersion}>{host.prefs.mature && <button onClick={() => host.setPrefs({ mature: false })}>关闭成人内容</button>}</Setting><AppUpdateSetting/></Section>
     </div></div>
