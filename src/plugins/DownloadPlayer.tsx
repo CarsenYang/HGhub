@@ -21,7 +21,7 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
   const start = Math.max(0, ordered.findIndex(item => item.id === initialId));
   const [index, setIndex] = useState(start), [playback, setPlayback] = useState<DownloadPlayback | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true), [reloadKey, setReloadKey] = useState(0);
   const [startPosition, setStartPosition] = useState(0), [resumeReady, setResumeReady] = useState(false);
-  const initial = useRef(initialPosition ?? 0), localPositions = useRef<Map<string, number>>(new Map());
+  const initial = useRef(initialPosition ?? 0), initialUsed = useRef(false), localPositions = useRef<Map<string, number>>(new Map());
   const item = ordered[index], lastProgress = useRef(Date.now()), playing = useRef(false), reloads = useRef(0);
   const positionRef = useRef(0), durationRef = useRef<number | undefined>(undefined), lastSaved = useRef(0), storedItem = useRef<string | null>(null), itemRef = useRef(item);
   const started = useRef(false);
@@ -32,10 +32,9 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
     const record = item;
     setStartPosition(0); setResumeReady(!record);
     if (!record) return;
-    /* 同一播放器内切集时本地位置最准；其次才是片库进度。 */
-    const seeded = record.id === initialId ? initial.current : undefined;
-    const local = localPositions.current.get(record.id) ?? seeded;
-    if (local !== undefined && local > 0.5) { setStartPosition(local); setResumeReady(true); return; }
+    /* 入口传入的上次位置只对首次进入的那一集生效一次。 */
+    const seeded = !initialUsed.current && record.id === initialId ? initial.current : undefined;
+    if (seeded !== undefined) initialUsed.current = true;
     /* 进度键包含 playlistId：带键读不到时再按不带键读一次，最后退回片库条目上的 lastProgress。 */
     const base: Record<string, unknown> = { pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId };
     void (async () => {
@@ -47,8 +46,14 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
       }
       if (!live) return;
       const duration = saved?.durationSec;
+      /* 已播完的集一定从头开始，不能再用本会话里记下的位置或入口位置。 */
       const finished = saved?.completed === true || (duration !== undefined && !!saved && saved.positionSec >= duration - 2);
-      setStartPosition(finished ? 0 : saved?.positionSec || 0);
+      const local = localPositions.current.get(record.id);
+      const position = finished ? 0
+        : local !== undefined && local > 0.5 ? local
+        : saved ? saved.positionSec
+        : seeded ?? 0;
+      setStartPosition(position);
       setResumeReady(true);
     })();
     return () => { live = false; };
