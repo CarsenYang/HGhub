@@ -6,8 +6,8 @@ import { emptyUpdateState, pendingUpdates, tickPluginUpdates, type UpdateState }
 
 export interface LocalProgress { pluginId: string; mediaId: string; playlistId?: string; episodeId: string; positionSec: number; durationSec?: number; completed?: boolean; at: number }
 export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string }
-export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; autoEndpointSpeed: boolean; autoPrecache: boolean; autoImageCache: boolean; autoHighestQuality: boolean; tvMode: boolean }
-const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true, autoEndpointSpeed: false, autoPrecache: false, autoImageCache: false, autoHighestQuality: false, tvMode: false };
+export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; autoEndpointSpeed: boolean; autoHighestQuality: boolean; tvMode: boolean }
+const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true, autoEndpointSpeed: false, autoHighestQuality: false, tvMode: false };
 const MATURE_CACHE_KEY = "hpp.maturePluginIds";
 function readMatureIds(): Set<string> {
   try {
@@ -22,7 +22,7 @@ function readPreferences(): Preferences {
     for (const key of ["homeIds", "searchIds", "order", "hiddenHomeIds", "hiddenSections"] as const) if (Array.isArray(raw[key])) p[key] = [...new Set<string>(raw[key].filter((v: unknown) => typeof v === "string"))];
     if (raw.sectionOrder && typeof raw.sectionOrder === "object" && !Array.isArray(raw.sectionOrder)) p.sectionOrder = Object.fromEntries(Object.entries(raw.sectionOrder).filter(([,v]) => Array.isArray(v)).map(([id,v]) => [id, [...new Set((v as unknown[]).filter((id): id is string => typeof id === "string"))]]));
     p.mature = false; // Adult visibility is session-only; every launch starts hidden.
-    p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.autoEndpointSpeed = raw.autoEndpointSpeed === true; p.autoPrecache = raw.autoPrecache === true; p.autoImageCache = raw.autoImageCache === true; p.autoHighestQuality = raw.autoHighestQuality === true; p.tvMode = raw.tvMode === true; return p;
+    p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.autoEndpointSpeed = raw.autoEndpointSpeed === true; p.autoHighestQuality = raw.autoHighestQuality === true; p.tvMode = raw.tvMode === true; return p;
   } catch { return defaults; }
 }
 const Ctx = createContext<{

@@ -11,11 +11,9 @@ import { useStore } from "../store";
 import { APP_VERSION } from "../environment";
 import { useHost } from "./HostContext";
 import { BrowseFrame, Notice, categoryTreeStats, clearCategoryTree } from "./BrowsePages";
-import { assetCacheStats, clearAssetCache } from "./MediaCards";
 import { clearMediaMetadata, mediaMetadataStats } from "./mediaMetadataCache";
 import { clearPageCache, pageCacheStats } from "./usePagedPlugin";
 import { clearPlaybackTimings, readPlaybackTimings } from "./playbackTiming";
-import { pausePrecache, resumePrecache, startPrecache, usePrecacheState } from "./cacheEngine";
 import { pluginCommand, pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import type { UpdatePolicy } from "./updateClient";
@@ -24,8 +22,8 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   const [picker, setPicker] = useState(false);
   const available = playbackSources(host.sources), selected = available.filter(p => host.prefs.homeIds.includes(p.meta.id));
   const visibleLibrary = host.library.filter(e => host.isLibraryEntryVisible(e.pluginId));
-  const [cache, setCache] = useState<{ images: number; bytes: number; metadata: number; pages: number; trees: number } | null>(null);
-  const [sourceCache, setSourceCache] = useState<Record<string, { images: number; bytes: number; metadata: number; pages: number }>>({});
+  const [cache, setCache] = useState<{ metadata: number; pages: number; trees: number } | null>(null);
+  const [sourceCache, setSourceCache] = useState<Record<string, { metadata: number; pages: number }>>({});
   const [cacheBusy, setCacheBusy] = useState(false);
   const [adultGateOpen, setAdultGateOpen] = useState(false);
   const versionTaps = useRef(0), versionTapTimer = useRef<number | undefined>(undefined);
@@ -37,14 +35,12 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
   };
   const [timings, setTimings] = useState(() => readPlaybackTimings());
   const [downloadConcurrency, setDownloadConcurrency] = useState(3);
-  const precache = usePrecacheState();
-  const watchingRef = useRef(app.watching); watchingRef.current = app.watching;
   const loadCache = async () => {
-    const [images, metadata, pages, trees] = await Promise.all([assetCacheStats(), Promise.resolve(mediaMetadataStats()), Promise.resolve(pageCacheStats()), Promise.resolve(categoryTreeStats())]);
-    setCache({ images: images.count, bytes: images.bytes, metadata: metadata.count, pages: pages.count, trees: trees.count });
+    const [metadata, pages, trees] = await Promise.all([Promise.resolve(mediaMetadataStats()), Promise.resolve(pageCacheStats()), Promise.resolve(categoryTreeStats())]);
+    setCache({ metadata: metadata.count, pages: pages.count, trees: trees.count });
     const per = await Promise.all(host.sources.map(async p => {
-      const [a, m, pg] = await Promise.all([assetCacheStats(p.meta.id), Promise.resolve(mediaMetadataStats(p.meta.id)), Promise.resolve(pageCacheStats(p.meta.id))]);
-      return [p.meta.id, { images: a.count, bytes: a.bytes, metadata: m.count, pages: pg.count }] as const;
+      const [m, pg] = await Promise.all([Promise.resolve(mediaMetadataStats(p.meta.id)), Promise.resolve(pageCacheStats(p.meta.id))]);
+      return [p.meta.id, { metadata: m.count, pages: pg.count }] as const;
     }));
     setSourceCache(Object.fromEntries(per));
   };
@@ -59,7 +55,7 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
     if (cacheBusy) return;
     if (!window.confirm(pluginId ? "清除该片源的列表、元数据和海报缓存，并重新加载？" : "清除全部缓存并重新加载？")) return;
     setCacheBusy(true);
-    await Promise.all([clearAssetCache(pluginId), Promise.resolve(clearMediaMetadata(pluginId)), Promise.resolve(clearPageCache(pluginId)), Promise.resolve(clearCategoryTree(pluginId))]);
+    await Promise.all([Promise.resolve(clearMediaMetadata(pluginId)), Promise.resolve(clearPageCache(pluginId)), Promise.resolve(clearCategoryTree(pluginId))]);
     window.location.reload();
   };
   const request = usePluginRequests(), [resolverPrefs, setResolverPrefs] = useState<Record<string, string>>({}), [clearing, setClearing] = useState(false);
@@ -105,17 +101,6 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
           {!Object.keys(resolverPrefs).length&&<p>暂无记住的站点。</p>}<button className="mt-3 text-primary" disabled={clearing||!Object.keys(resolverPrefs).length} onClick={()=>void clearResolver()}>清空解析器偏好</button>
         </div></details>
       </Section>
-      <Section title="预缓存">
-        <Setting icon={<IRefresh size={16}/>} title="启动后自动预缓存" description="关闭后仅在设置里手动开始，避免首屏和播放被后台任务抢占"><Toggle label="启动后自动预缓存" on={host.prefs.autoPrecache} onChange={autoPrecache=>host.setPrefs({autoPrecache})}/></Setting>
-        <Setting icon={<IRefresh size={16}/>} title="海报数据缓存" description="把海报转成 data URL 持久化；首次加载会多一次请求和写入，关闭可优先速度"><Toggle label="海报数据缓存" on={host.prefs.autoImageCache} onChange={autoImageCache=>host.setPrefs({autoImageCache})}/></Setting>
-        <Setting icon={<IRefresh size={16}/>} title="影片元数据与海报" description={precache.running ? `${precache.done}/${precache.total || "?"} · ${precache.current}${precache.errors ? ` · ${precache.errors} 个失败` : ""}` : precache.current}>
-          <button disabled={cacheBusy} onClick={() => precache.running ? (precache.paused ? resumePrecache() : pausePrecache()) : startPrecache(host.sources, { shouldPause: () => watchingRef.current })}>
-            {precache.running ? precache.paused ? "继续" : "暂停" : "开始预缓存"}
-          </button>
-        </Setting>
-        {precache.running && <progress max={Math.max(1, precache.total)} value={precache.done} style={{ width: "100%" }} />}
-      </Section>
-
       <Section title="下载">
         <Setting icon={<IDownload size={16}/>} title="同时下载数量" description="1–10，默认 3；同时下载多个分片可提高速度">
           <select value={downloadConcurrency} onChange={event => void changeDownloadConcurrency(Number(event.target.value))} aria-label="同时下载数量">
@@ -137,10 +122,10 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
       </Section>
 
       <Section title="缓存与元数据">
-        <Setting icon={<IRefresh size={16}/>} title="本地缓存" description={cache ? `海报 ${cache.images} 张 · ${(cache.bytes/1024/1024).toFixed(1)} MB · 元数据 ${cache.metadata} 条 · 列表 ${cache.pages} 页 · 分类树 ${cache.trees} 个` : "正在统计…"}>
+        <Setting icon={<IRefresh size={16}/>} title="本地缓存" description={cache ? `元数据 ${cache.metadata} 条 · 列表 ${cache.pages} 页 · 分类树 ${cache.trees} 个` : "正在统计…"}>
           <button disabled={cacheBusy} onClick={() => void loadCache()}>刷新统计</button>
         </Setting>
-        {host.sources.map(p => { const sc = sourceCache[p.meta.id]; return <Setting key={p.meta.id} icon={<IGrid size={16}/>} title={p.meta.name} description={sc ? `海报 ${sc.images} 张 · ${(sc.bytes/1024/1024).toFixed(1)} MB · 元数据 ${sc.metadata} 条 · 列表 ${sc.pages} 页` : "正在统计…"}>
+        {host.sources.map(p => { const sc = sourceCache[p.meta.id]; return <Setting key={p.meta.id} icon={<IGrid size={16}/>} title={p.meta.name} description={sc ? `元数据 ${sc.metadata} 条 · 列表 ${sc.pages} 页` : "正在统计…"}>
           <button disabled={cacheBusy} onClick={() => void resetCache(p.meta.id)}>重新加载</button>
         </Setting>; })}
         <Setting icon={<IRefresh size={16}/>} title="全部缓存" description="清除所有片源的海报、元数据和页面缓存">

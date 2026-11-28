@@ -3,17 +3,46 @@ import Feed from "../components/Feed";
 import type { PreparedMedia } from "./client";
 import { pluginCommand, pluginError } from "./client";
 import { useStore } from "../store";
+import { useHost } from "./HostContext";
 import type { DownloadRecord } from "./downloads";
 
 export interface DownloadPlayback { id: string; url: string; format: string; title: string; pluginId: string }
 
 export default function DownloadPlayer({ items, initialId, onClose }: { items: DownloadRecord[]; initialId: string; onClose: () => void }) {
-  const app = useStore();
+  const app = useStore(), host = useHost();
   const ordered = useMemo(() => [...items].filter(item => item.status === "done").sort((a, b) => (a.episodeIndex ?? Number.MAX_SAFE_INTEGER) - (b.episodeIndex ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt), [items]);
   const start = Math.max(0, ordered.findIndex(item => item.id === initialId));
   const [index, setIndex] = useState(start), [playback, setPlayback] = useState<DownloadPlayback | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true), [reloadKey, setReloadKey] = useState(0);
   const item = ordered[index], lastProgress = useRef(Date.now()), playing = useRef(false), reloads = useRef(0);
-  useEffect(() => { lastProgress.current = Date.now(); }, [item?.id]);
+  const positionRef = useRef(0), durationRef = useRef<number | undefined>(undefined), lastSaved = useRef(0), storedItem = useRef<string | null>(null), itemRef = useRef(item);
+  const started = useRef(false);
+  useEffect(() => { lastProgress.current = Date.now(); positionRef.current = 0; durationRef.current = undefined; lastSaved.current = 0; storedItem.current = null; itemRef.current = item; started.current = false; }, [item?.id]);
+  const persist = async (record: DownloadRecord | undefined, position: number, duration: number | undefined, completed = false) => {
+    if (!record) return;
+    if (storedItem.current !== record.id) {
+      await pluginCommand("library.put", { pluginId: record.pluginId, item: {
+        id: record.mediaId, title: record.mediaTitle || record.title, type: "series", cover: record.poster,
+      } });
+      storedItem.current = record.id;
+      await host.refreshLibrary().catch(() => {});
+    }
+    await pluginCommand("library.progress.set", {
+      pluginId: record.pluginId, mediaId: record.mediaId, playlistId: record.playlistId,
+      episodeId: record.episodeId, positionSec: position, durationSec: duration, completed,
+    });
+  };
+  const saveProgress = (completed = false) => {
+    const record = itemRef.current, position = positionRef.current;
+    if (!record || (!completed && position <= 0.5)) return;
+    lastSaved.current = Date.now();
+    void persist(record, position, durationRef.current, completed).catch(() => {});
+  };
+  const close = () => { saveProgress(); onClose(); };
+  useEffect(() => () => { saveProgress(); }, []);
+  const onPlaying = () => {
+    playing.current = true; setError("");
+    if (!started.current) { started.current = true; lastSaved.current = Date.now(); void persist(itemRef.current, positionRef.current, durationRef.current).catch(() => {}); }
+  };
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (playing.current && !loading && Date.now() - lastProgress.current > 20_000 && reloads.current < 3) {
@@ -47,13 +76,13 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
     sessionId: `download:${playback.id}`, url: playback.url, format: playback.format === "hls" ? "hls" : "progressive",
     providerId: "download", playback: {}, choices: { source: { pluginId: "download", servers: [], streamIndex: 0, streams: [] } },
   } as unknown as PreparedMedia : null;
-  if (loading || !media) return <div className="fixed inset-0 z-[100] bg-black text-white grid place-items-center"><div className="text-center"><p>{error || "正在读取本地下载…"}</p>{error && <button className="mt-4 px-4 py-2 rounded-lg bg-white/15" onClick={onClose}>返回</button>}</div></div>;
+  if (loading || !media) return <div className="fixed inset-0 z-[100] bg-black text-white grid place-items-center"><div className="text-center"><p>{error || "正在读取本地下载…"}</p>{error && <button className="mt-4 px-4 py-2 rounded-lg bg-white/15" onClick={close}>返回</button>}</div></div>;
   return <div className="fixed inset-0 z-[100] bg-black">
     <Feed key={`${playback!.id}:${reloadKey}`} media={media} position={0} active title={item?.mediaTitle || playback!.title} author="本地下载" episodeLabel={item?.episodeLabel || `第 ${index + 1} 集`} episodeCount={ordered.length}
-      mode="full" playIntent={1} poster={item?.poster} onBack={onClose}
+      mode="full" playIntent={1} poster={item?.poster} onBack={close}
       onNextEpisode={index + 1 < ordered.length ? () => setIndex(index + 1) : undefined}
       onPreviousEpisode={index > 0 ? () => setIndex(index - 1) : undefined}
-      onEnded={() => { if (index + 1 < ordered.length) setIndex(index + 1); }}
-      onPosition={() => { lastProgress.current = Date.now(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; setReloadKey(value => value + 1); } }} onPlaying={() => { playing.current = true; setError(""); }} onStopped={() => { playing.current = false; }} panels={{ episodes: episodesPanel }} />
+      onEnded={() => { saveProgress(true); if (index + 1 < ordered.length) setIndex(index + 1); }}
+      onPosition={(time, duration) => { lastProgress.current = Date.now(); positionRef.current = time; durationRef.current = duration; if (Date.now() - lastSaved.current > 5000) saveProgress(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; setReloadKey(value => value + 1); } }} onPlaying={onPlaying} onStopped={() => { playing.current = false; saveProgress(); }} panels={{ episodes: episodesPanel }} />
   </div>;
 }

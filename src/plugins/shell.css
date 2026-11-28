@@ -430,3 +430,16 @@
 @media (max-width: 560px) {
   .hpp-page .hpp-layout-row .hpp-cards > button.hpp-media-card { flex-basis: 132px; width: 132px; min-width: 132px; }
 }
+/* Download poster wall: three large posters per row on phones. */
+.hpp-download-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 18px 10px !important; }
+.hpp-download-card-poster { border-radius: var(--r-md); }
+.hpp-download-card > strong { font-size: 12px; margin-top: 7px; }
+.hpp-download-card > span { font-size: 10px; }
+@media (min-width: 560px) { .hpp-download-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } }
+@media (min-width: 820px) { .hpp-download-grid { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } }
+
+/* Download picker: compact episode checklist inside the fixed dialog. */
+.hpp-download-picker .hpp-download-episodes { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 4px; }
+.hpp-download-picker .hpp-download-episodes label { min-height: 30px; padding: 4px 6px; gap: 4px; font-size: 10.5px; }
+.hpp-download-picker .hpp-download-episodes label input { width: 14px; height: 14px; flex: 0 0 14px; margin: 0; }
+.hpp-download-picker .hpp-download-episodes small { font-size: 8.5px; margin: 0; }

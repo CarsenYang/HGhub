@@ -25,7 +25,6 @@ import "./plugins/tv.css";
 import HomePage from "./plugins/HomePage";
 import { runBack } from "./back";
 import { addPluginListener, invoke } from "@tauri-apps/api/core";
-import { startPrecache } from "./plugins/cacheEngine";
 import { detectTv, useTvNavigation } from "./tv";
 const scrollPositions = new Map<string, number>();
 export default function App() { return <HostProvider><Application/></HostProvider>; }
@@ -35,13 +34,6 @@ function Application() {
   useTvNavigation(tv);
   useEffect(() => { document.documentElement.classList.toggle("is-tv", tv); return () => document.documentElement.classList.remove("is-tv"); }, [tv]);
   const [refreshEpoch,setRefreshEpoch]=useState(0),[pullDistance,setPullDistance]=useState(0),[refreshing,setRefreshing]=useState(false);
-  const [adultHint,setAdultHint]=useState(() => { try { return !localStorage.getItem("hpp.adultHintShown"); } catch { return false; } });
-  const watchingRef=useRef(app.watching); watchingRef.current=app.watching;
-  useEffect(()=>{
-    if(!host.prefs.autoPrecache)return;
-    const timer=window.setTimeout(()=>startPrecache(host.sources,{shouldPause:()=>watchingRef.current || !!document.querySelector("video")}),8000);
-    return ()=>window.clearTimeout(timer);
-  },[host.sources,host.prefs.autoPrecache]);
   const backRef=useRef(()=>{});
   backRef.current=()=>{if(runBack(10))return;if(app.fs){app.setFs(false);return;}if(document.fullscreenElement){void document.exitFullscreen();return;}if(runBack())return;if(app.stack.length)app.pop();else if(app.tab!=="home")app.setTab("home");else void invoke("plugin:app|exit",{code:0}).catch(()=>{});};
   useEffect(()=>{if(app.platform!=="android")return;let disposed=false;let listener:{unregister:()=>Promise<void>}|undefined;void addPluginListener("app","back-button",()=>backRef.current()).then(l=>{if(disposed)void l.unregister();else listener=l;}).catch(()=>{});return()=>{disposed=true;void listener?.unregister();};},[app.platform]);
@@ -147,7 +139,6 @@ function Application() {
     </main></div>
     {isMobile&&(pullDistance > 0 || refreshing) && <div className="hpp-pull-indicator" role="status">{refreshing ? "正在刷新…" : pullDistance > 110 ? "松开刷新" : "下拉刷新"}</div>}
     {isMobile&&!top&&!app.fs&&!app.clean&&!app.watching&&<TabBar/>}
-    {adultHint && <div className="hpp-adult-hint" role="dialog" aria-modal="true" aria-labelledby="adult-hint-title"><div><h2 id="adult-hint-title">成人内容默认隐藏</h2><p>如需显示，请进入「设置 → 关于」，连续点击版本号 3 次，然后输入密码开启。</p><button onClick={() => { try { localStorage.setItem("hpp.adultHintShown", "1"); } catch { /* best-effort */ } setAdultHint(false); }}>知道了</button></div></div>}
     {app.platform==="windows"&&<ResizeHandles/>}
   </div>;
 }

@@ -47,6 +47,18 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
   return covers;
 }
 
+function DownloadCard({ group, open }: { group: ReturnType<typeof groupDownloads>[number]; open: () => void }) {
+  const cached = readMediaItem(group.pluginId, group.mediaId);
+  const fallback = !group.poster ? cached?.cover || cached?.backdrop : undefined;
+  const urls = useAssetUrls(group.pluginId, fallback ? [fallback] : []);
+  const image = group.poster || urls[0];
+  return <button className="hpp-download-card" onClick={open}>
+    <div className="hpp-download-card-poster">{image ? <img src={image} alt=""/> : <span>{group.title.slice(0, 2)}</span>}<small>已下载 {group.items.filter(item => item.status === "done").length}/{group.items.length} 集</small></div>
+    <strong>{group.title}</strong>
+    <span>{formatBytes(group.items.reduce((sum, item) => sum + item.bytes, 0))}</span>
+  </button>;
+}
+
 function formatBytes(bytes: number) {
   if (!bytes) return "0 B";
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -179,11 +191,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       </section>
     </> : <>
       <div className="hpp-library-toolbar"><span>{downloadGroups.length} 部作品 · 本地离线</span></div>
-      <section className="hpp-download-grid">{downloadGroups.map(group => <button className="hpp-download-card" key={group.key} onClick={() => setSelectedDownloadKey(group.key)}>
-        <div className="hpp-download-card-poster">{group.poster ? <img src={group.poster} alt=""/> : <span>{group.title.slice(0, 2)}</span>}<small>已下载 {group.items.filter(item => item.status === "done").length}/{group.items.length} 集</small></div>
-        <strong>{group.title}</strong>
-        <span>{formatBytes(group.items.reduce((sum, item) => sum + item.bytes, 0))}</span>
-      </button>)}</section>
+      <section className="hpp-download-grid">{downloadGroups.map(group => <DownloadCard key={group.key} group={group} open={() => setSelectedDownloadKey(group.key)}/>)}</section>
       {!downloadGroups.length && <div className="hpp-empty"><IDownload size={36}/><h2>还没有下载</h2><p>在作品详情页打开下载，选择本页剧集。</p></div>}
     </> : kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
       <div className="hpp-library-toolbar"><span>{visible.length} 部作品 · 仅保存在本机</span>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{trackingOnly&&<button disabled={busy} onClick={()=>void checkUpdates()}>检查追更</button>}</>:<button disabled={!visible.length} onClick={()=>{if(window.confirm("清空本机观看历史？收藏不会被删除。"))void pluginCommand("library.history.clear").then(host.refreshLibrary).catch(e=>setError(pluginError(e)));}}>清空观看历史</button>}</div>
