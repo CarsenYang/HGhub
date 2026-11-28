@@ -426,6 +426,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     setDownloadBusy(true); setDownloadNotice("");
     let count = 0;
     try {
+      /* 下载后离线打开详情时要能看到简介、评分、分类等元数据，这里把完整详情写进片库。 */
+      const d = detailRef.current;
+      if (d) {
+        const libraryItem = { ...d, ...((d.cover || cover) ? { cover: d.cover || cover } : {}) };
+        await pluginCommand("library.put", { pluginId: plugin.meta.id, item: libraryItem }).catch(() => {});
+      }
       for (const ep of episodes) { await downloadEpisode(ep, quality); count++; }
       setDownloadNotice(`已加入下载队列 · ${count} 集`);
       setDownloadPickerOpen(false);

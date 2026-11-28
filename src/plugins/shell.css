@@ -457,3 +457,5 @@
 .hpp-download-picker .hg-episode-picker .hpp-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; margin: 0; padding: 2px; min-height: 0; max-height: 46dvh; overflow-y: auto; }
 .hpp-download-picker .hg-episode-picker .hpp-episodes button { min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 .hpp-download-picker .hg-episode-picker .hpp-episodes button small { font-size: 8px; }
+/* 下载卡片始终竖向排列：海报在上、剧名在下。 */
+.hpp-download-card { display: flex; flex-direction: column; align-items: stretch; width: 100%; }

@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { libraryKey, useHost } from "./HostContext";
 import { EmptySources, HomeSource, Notice, type OpenMedia } from "./BrowsePages";
 import { playbackSources, SourcePicker } from "./ImmersiveHome";
-import { LibraryCard, useLibraryCovers } from "./LibraryPage";
+import { LibraryCard, useLibraryCovers, useOfflinePlayback } from "./LibraryPage";
 import MediaCards from "./MediaCards";
 import { PageLoadMore, usePagedPlugin } from "./usePagedPlugin";
 import { usePluginRequests } from "./usePluginRequests";
@@ -13,7 +13,7 @@ import { IGrid, IRefresh } from "../icons";
 
 /** 首页：继续观看 + 按片源分组的推荐海报流。 */
 export default function HomePage({ open, manage }: { open: OpenMedia; manage: (id?: string) => void }) {
-  const app = useStore(), host = useHost();
+  const app = useStore(), host = useHost(), offline = useOfflinePlayback();
   const [picker, setPicker] = useState(false), [refresh, setRefresh] = useState(0), [refreshing, setRefreshing] = useState(false), [error, setError] = useState("");
   const available = playbackSources(host.sources);
   const chosen = useMemo(() => {
@@ -58,7 +58,7 @@ export default function HomePage({ open, manage }: { open: OpenMedia; manage: (i
         ) : <>
           {!!continueWatching.length && <section className="hpp-continue" aria-label="继续观看">
             <div className="hpp-section-title"><h2>继续观看</h2></div>
-            <div className="hpp-continue-strip">{continueWatching.map(entry => <LibraryCard key={libraryKey(entry.pluginId, entry.mediaId)} entry={entry} open={open} history fail={setError} cover={covers[libraryKey(entry.pluginId, entry.mediaId)]}/>)}</div>
+            <div className="hpp-continue-strip">{continueWatching.map(entry => <LibraryCard key={libraryKey(entry.pluginId, entry.mediaId)} entry={entry} open={open} history playOffline={offline.play} fail={setError} cover={covers[libraryKey(entry.pluginId, entry.mediaId)]}/>)}</div>
           </section>}
           {!chosen.length
             ? <div className="hpp-empty"><h2>还没有选择首页片源</h2><p>选择一个片源，首页会展示它的推荐内容。</p><button onClick={() => setPicker(true)}>选择片源</button></div>
@@ -71,6 +71,7 @@ export default function HomePage({ open, manage }: { open: OpenMedia; manage: (i
       </div>
     </div>
     {picker && <SourcePicker plugins={available} close={() => setPicker(false)} manage={() => { setPicker(false); manage(); }}/>}
+    {offline.node}
   </div>;
 }
 

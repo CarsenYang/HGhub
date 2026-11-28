@@ -11,6 +11,7 @@ import { ICpu, IChevR, ISettings, IStar, IHist, IUser, IDownload } from "../icon
 import DownloadPlayer from "./DownloadPlayer";
 import MediaDetailSheet from "./MediaDetailSheet";
 import { groupDownloads, type DownloadGroup, type DownloadRecord } from "./downloads";
+import { peekMetadata } from "./metadataCache";
 
 /** 历史页按片源批量准备封面：避免每张卡片各建一个媒体会话，触发会话数超限。 */
 export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string> {
@@ -105,6 +106,22 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** 有本地下载时优先离线播放，避免插件不可用时报“调用插件超时”。 */
+export function useOfflinePlayback() {
+  const [queue, setQueue] = useState<{ items: DownloadRecord[]; initialId: string } | null>(null);
+  const play = async (pluginId: string, mediaId: string, episodeId?: string) => {
+    try {
+      const records = await pluginCommand<DownloadRecord[]>("downloads.list");
+      const done = records.filter(record => record.pluginId === pluginId && record.mediaId === mediaId && record.status === "done");
+      if (!done.length) return false;
+      const target = (episodeId && done.find(record => record.episodeId === episodeId)) || done[0];
+      setQueue({ items: done, initialId: target.id });
+      return true;
+    } catch { return false; }
+  };
+  return { play, node: queue ? <DownloadPlayer items={queue.items} initialId={queue.initialId} onClose={() => setQueue(null)} /> : null };
+}
+
 export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
   const host = useHost(), request = usePluginRequests(), [kind, setKind] = useState<"favorite" | "cloud" | "history" | "downloads">("favorite");
   const [trackingOnly, setTrackingOnly] = useState(false);
@@ -190,19 +207,27 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
   const visibleDownloads = downloads.filter(record => host.isLibraryEntryVisible(record.pluginId));
   const downloadGroups = groupDownloads(visibleDownloads);
   const downloadCovers = useDownloadCovers(downloadGroups);
+  const offline = useOfflinePlayback();
   const selectedDownloadGroup = selectedDownloadKey ? downloadGroups.find(group => group.key === selectedDownloadKey) || null : null;
   const selectedDownloads = selectedDownloadGroup?.items || [];
   const selectedDone = selectedDownloads.filter(item => item.status === "done");
   const selectedCover = selectedDownloadGroup ? downloadCovers[selectedDownloadGroup.key] || selectedDownloadGroup.poster : undefined;
   const selectedEntry = selectedDownloadGroup ? host.library.find(entry => entry.pluginId === selectedDownloadGroup.pluginId && entry.mediaId === selectedDownloadGroup.mediaId) : undefined;
   const selectedCached = selectedDownloadGroup ? readMediaItem(selectedDownloadGroup.pluginId, selectedDownloadGroup.mediaId) : null;
+  const selectedPlugin = selectedDownloadGroup ? host.plugins.find(plugin => plugin.meta.id === selectedDownloadGroup.pluginId) : undefined;
+  const selectedLive = selectedPlugin && selectedDownloadGroup ? peekMetadata<MediaDetail>(selectedPlugin, "media.getDetail", { id: selectedDownloadGroup.mediaId }) : undefined;
+  const selectedSummary = selectedDownloadGroup ? `${selectedDone.length} / ${selectedDownloadGroup.items.length} 集已下载 · ${formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}` : "";
   const selectedItem: MediaItem | null = selectedDownloadGroup ? {
     ...(selectedCached || {}),
+    ...(selectedEntry?.item || {}),
+    ...(selectedLive || {}),
     id: selectedDownloadGroup.mediaId, title: selectedDownloadGroup.title, episodeCount: selectedDownloadGroup.items.length,
-    description: `${selectedDone.length} / ${selectedDownloadGroup.items.length} 集已下载 · ${formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}`,
+    description: selectedEntry?.item.description || selectedCached?.description || selectedLive?.description || selectedSummary,
   } : null;
   /* library.put 会整体替换条目，收藏时保留缓存里的海报，且只写 http(s) 封面。 */
   const selectedFavoriteItem: MediaItem | null = selectedItem ? { ...selectedItem, cover: httpAsset(selectedItem.cover), backdrop: httpAsset(selectedItem.backdrop) } : null;
+  const lastWatched = selectedEntry?.lastProgress?.episodeId;
+  const resumeTarget = (lastWatched ? selectedDone.find(record => record.episodeId === lastWatched) : undefined) || selectedDone[0];
   /* 下载播放的进度写入片库后，切到历史分栏时重新读取一次，避免列表停留在旧的 lastProgress。 */
   useEffect(() => { if (kind === "history") void host.refreshLibrary().catch(() => {}); }, [kind]);
   useEffect(() => { if (kind !== "downloads") setSelectedDownloadKey(null); }, [kind]);
@@ -236,7 +261,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       {!downloadGroups.length && <div className="hpp-empty"><IDownload size={36}/><h2>还没有下载</h2><p>在作品详情页打开下载，选择本页剧集。</p></div>}
     </> : kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
       <div className="hpp-library-toolbar"><span>{visible.length} 部作品 · 仅保存在本机</span>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{trackingOnly&&<button disabled={busy} onClick={()=>void checkUpdates()}>检查追更</button>}</>:<button disabled={!visible.length} onClick={()=>{if(window.confirm("清空本机观看历史？收藏不会被删除。"))void pluginCommand("library.history.clear").then(host.refreshLibrary).catch(e=>setError(pluginError(e)));}}>清空观看历史</button>}</div>
-      <section className="hpp-local-library">{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={kind==="history"} fail={setError} cover={covers[libraryKey(entry.pluginId,entry.mediaId)]}/>)}</section>
+      <section className="hpp-local-library">{visible.map(entry=><LibraryCard key={libraryKey(entry.pluginId,entry.mediaId)} entry={entry} open={open} history={kind==="history"} playOffline={offline.play} fail={setError} cover={covers[libraryKey(entry.pluginId,entry.mediaId)]}/>)}</section>
       {!visible.length&&<div className="hpp-empty">{kind==="history"?<IHist size={38}/>:<IStar size={38}/>}<h2>{kind==="history"?"你的下一段故事，从这里继续":trackingOnly?"还没有追更作品":"把喜欢的作品，留在这里"}</h2><p>{kind==="history"?"播放过的作品与观看进度会自动保存。":"在播放器或作品详情中收藏，无需登录。"}</p></div>}
     </>}
   </div></div></div>
@@ -245,21 +270,21 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     favorite={!!selectedEntry?.favorite}
     onFavorite={() => { if (selectedFavoriteItem) void host.put(selectedDownloadGroup.pluginId, selectedFavoriteItem, { favorite: !selectedEntry?.favorite }).catch(e => setError(pluginError(e))); }}
     onClose={() => setSelectedDownloadKey(null)}
-    onPlay={() => { const first = selectedDone[0]; if (first) playDownload(first); }}
-    playLabel={selectedDone.length ? "继续播放" : "暂无可播放剧集"}
+    onPlay={() => { if (resumeTarget) { setSelectedDownloadKey(null); playDownload(resumeTarget); } }}
+    playLabel={resumeTarget ? (lastWatched ? "继续播放" : "播放") : "暂无可播放剧集"}
     busy={!selectedDone.length} error={error} onRetry={() => setError("")}>
     <div className="hg-episode-picker">
       <div className="hg-section-title"><h3>剧集</h3><span>共 {selectedDownloads.length} 集</span></div>
       <div className="hpp-episodes">{selectedDownloads.map((record, position) => {
         const status = record.status === "done" ? "" : record.status === "downloading" ? "下载中" : record.status === "paused" ? "已暂停" : record.status === "queued" ? "等待" : record.status === "failed" ? "失败" : record.status;
-        return <button key={record.id} type="button" disabled={record.status !== "done"} onClick={() => playDownload(record)} title={record.episodeLabel || record.title}>
+        return <button key={record.id} type="button" disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); playDownload(record); }} title={record.episodeLabel || record.title}>
           {record.episodeIndex ?? position + 1}{status && <small>{status}</small>}
         </button>;
       })}</div>
     </div>
     <div className="hg-detail-secondary"><details><summary>下载管理</summary>
       <div className="hpp-download-episodes-list">{selectedDownloads.map(record => <div key={record.id} className="hpp-download-episode">
-        <button disabled={record.status !== "done"} onClick={() => playDownload(record)}>{record.episodeLabel || record.title}</button>
+        <button disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); playDownload(record); }}>{record.episodeLabel || record.title}</button>
         <small>{record.status === "done" ? formatBytes(record.bytes) : record.status === "downloading" ? `${record.done}/${record.total || "?"} · ${formatBytes(record.bytes)}` : record.status === "paused" ? `已暂停 · ${formatBytes(record.bytes)}` : record.status === "queued" ? "等待下载" : record.status === "failed" ? (record.error || "下载失败") : record.status}</small>
         {record.total > 0 && <progress max={record.total} value={record.done}/>}
         {record.status === "downloading" && <button onClick={() => void pauseDownload(record)}>暂停</button>}
@@ -269,13 +294,27 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       </div>)}</div>
     </details></div>
   </MediaDetailSheet>}
-  {downloadQueue && <DownloadPlayer items={downloadQueue.items} initialId={downloadQueue.initialId} onClose={() => setDownloadQueue(null)} />}</>;
+  {downloadQueue && <DownloadPlayer items={downloadQueue.items} initialId={downloadQueue.initialId} onClose={() => setDownloadQueue(null)} />}
+  {offline.node}</>;
 }
-export function LibraryCard({entry,open,history,fail,cover}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;cover?:string}) {
+export function LibraryCard({entry,open,history,fail,cover,playOffline}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;cover?:string;playOffline?:(pluginId:string,mediaId:string,episodeId?:string)=>Promise<boolean>}) {
+  const [opening,setOpening]=useState(false);
+  const activate=()=>{
+    if(opening)return;
+    setOpening(true);
+    void (async()=>{
+      const offline=playOffline?await playOffline(entry.pluginId,entry.mediaId,entry.lastProgress?.episodeId).catch(()=>false):false;
+      if(!offline){
+        if(plugin?.methods.includes("media.getDetail"))open(entry.pluginId,entry.mediaId);
+        else fail("来源不可用，且没有本地下载");
+      }
+      setOpening(false);
+    })();
+  };
   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
   const cached=readMediaItem(entry.pluginId,entry.mediaId) ?? readMediaItemByTitle(entry.pluginId,entry.item.title,entry.item.year,entry.item.type);
   const asset=entry.item.cover||entry.item.backdrop||cached?.cover||cached?.backdrop,urls=useAssetUrls(entry.pluginId,!cover&&plugin&&asset?[asset]:[]),image=cover||urls[0],progress=entry.lastProgress;
-  return <article className="hpp-local-entry"><button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={!plugin?.methods.includes("media.getDetail")} onClick={()=>open(entry.pluginId,entry.mediaId)}><div className="hpp-poster">{image?<img src={image} alt="" loading="lazy"/>:<span>{entry.item.title.slice(0,2)}</span>}<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p><details><summary>管理作品</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}{history&&<button onClick={()=>{if(window.confirm(`删除「${entry.item.title}」的观看历史？`))void pluginCommand("library.progress.remove",{pluginId:entry.pluginId,mediaId:entry.mediaId}).then(()=>host.refreshLibrary()).catch(e=>fail(pluginError(e)));}}>删除这条历史</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
+  return <article className="hpp-local-entry"><button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={opening} onClick={activate}><div className="hpp-poster">{image?<img src={image} alt="" loading="lazy"/>:<span>{entry.item.title.slice(0,2)}</span>}<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p><details><summary>管理作品</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}{history&&<button onClick={()=>{if(window.confirm(`删除「${entry.item.title}」的观看历史？`))void pluginCommand("library.progress.remove",{pluginId:entry.pluginId,mediaId:entry.mediaId}).then(()=>host.refreshLibrary()).catch(e=>fail(pluginError(e)));}}>删除这条历史</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
 }
 function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {
   const host = useHost(), request = usePluginRequests(), [expanded, setExpanded] = useState(false);

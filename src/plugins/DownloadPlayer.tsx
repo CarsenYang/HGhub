@@ -3,7 +3,7 @@ import Feed from "../components/Feed";
 import type { PreparedMedia } from "./client";
 import { pluginCommand, pluginError } from "./client";
 import { useStore } from "../store";
-import { useHost } from "./HostContext";
+import { useHost, type LocalProgress } from "./HostContext";
 import type { DownloadRecord } from "./downloads";
 import { readMediaItem } from "./mediaMetadataCache";
 import type { ImageRef } from "./protocol";
@@ -20,10 +20,29 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
   const ordered = useMemo(() => [...items].filter(item => item.status === "done").sort((a, b) => (a.episodeIndex ?? Number.MAX_SAFE_INTEGER) - (b.episodeIndex ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt), [items]);
   const start = Math.max(0, ordered.findIndex(item => item.id === initialId));
   const [index, setIndex] = useState(start), [playback, setPlayback] = useState<DownloadPlayback | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true), [reloadKey, setReloadKey] = useState(0);
+  const [startPosition, setStartPosition] = useState(0), [resumeReady, setResumeReady] = useState(false);
   const item = ordered[index], lastProgress = useRef(Date.now()), playing = useRef(false), reloads = useRef(0);
   const positionRef = useRef(0), durationRef = useRef<number | undefined>(undefined), lastSaved = useRef(0), storedItem = useRef<string | null>(null), itemRef = useRef(item);
   const started = useRef(false);
   useEffect(() => { lastProgress.current = Date.now(); positionRef.current = 0; durationRef.current = undefined; lastSaved.current = 0; itemRef.current = item; started.current = false; }, [item?.id]);
+  /* 离线播放也要接续片库里的进度，而不是每次从 0 开始。 */
+  useEffect(() => {
+    let live = true;
+    const record = item;
+    setStartPosition(0); setResumeReady(!record);
+    if (!record) return;
+    void pluginCommand<LocalProgress | null>("library.progress.get", { pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId })
+      .then(saved => {
+        if (!live) return;
+        const duration = saved?.durationSec;
+        const finished = saved?.completed === true || (duration !== undefined && !!saved && saved.positionSec >= duration - 2);
+        setStartPosition(finished ? 0 : saved?.positionSec || 0);
+        setResumeReady(true);
+      })
+      .catch(() => { if (live) setResumeReady(true); });
+    return () => { live = false; };
+  }, [item?.id]);
+  const reload = () => { setStartPosition(positionRef.current); setReloadKey(value => value + 1); };
   const persist = async (record: DownloadRecord | undefined, position: number, duration: number | undefined, completed = false) => {
     if (!record) return;
     const storeKey = `${record.pluginId}:${record.mediaId}`;
@@ -31,8 +50,10 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
       const entry = host.library.find(value => value.pluginId === record.pluginId && value.mediaId === record.mediaId);
       const cached = readMediaItem(record.pluginId, record.mediaId);
       const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(cached?.cover) || httpCover(cached?.backdrop) || httpCover(record.cover);
-      /* 片库封面必须是 http(s) 资源；下载海报是 data URL，不能写进片库，否则 library.put 会整体失败。 */
-      const item = { id: record.mediaId, title: record.mediaTitle || record.title, type: "series" as const, ...(cover ? { cover } : {}) };
+      /* 片库封面必须是 http(s) 资源；下载海报是 data URL，不能写进片库，否则 library.put 会整体失败。
+         合并已有条目，避免把简介、评分、分类等元数据覆盖掉。 */
+      const base = entry?.item || cached;
+      const item = { ...(base || {}), id: record.mediaId, title: base?.title || record.mediaTitle || record.title, type: base?.type || "series", ...(cover ? { cover } : {}) };
       await pluginCommand("library.put", { pluginId: record.pluginId, item });
       storedItem.current = storeKey;
     }
@@ -49,6 +70,8 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
     void persist(record, position, durationRef.current, completed).catch(() => {});
   };
   const close = () => { saveProgress(); onClose(); };
+  /* 切换分集前先落盘当前进度，切回来才能接续播放。 */
+  const switchTo = (position: number) => { saveProgress(); reloads.current = 0; setIndex(position); };
   useEffect(() => () => { saveProgress(); }, []);
   const onPlaying = () => {
     playing.current = true; setError("");
@@ -57,19 +80,19 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (playing.current && !loading && Date.now() - lastProgress.current > 20_000 && reloads.current < 3) {
-        reloads.current += 1; lastProgress.current = Date.now(); setReloadKey(value => value + 1);
+        reloads.current += 1; lastProgress.current = Date.now(); reload();
       }
     }, 5000);
     return () => window.clearInterval(timer);
   }, [loading]);
-  const episodesPanel = <div className="hpp-offline-episodes">{ordered.map((record, position) => <button key={record.id} aria-pressed={position === index} onClick={() => { reloads.current = 0; setIndex(position); }}>{record.episodeLabel || record.title}</button>)}</div>;
+  const episodesPanel = <div className="hpp-offline-episodes">{ordered.map((record, position) => <button key={record.id} aria-pressed={position === index} onClick={() => switchTo(position)}>{record.episodeLabel || record.title}</button>)}</div>;
   useEffect(() => {
     let hiddenAt = 0;
     const onVisibility = () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }
       if (!hiddenAt) return;
       const away = Date.now() - hiddenAt; hiddenAt = 0;
-      if (away > 20_000) setReloadKey(value => value + 1);
+      if (away > 20_000) reload();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
@@ -87,13 +110,13 @@ export default function DownloadPlayer({ items, initialId, onClose }: { items: D
     sessionId: `download:${playback.id}`, url: playback.url, format: playback.format === "hls" ? "hls" : "progressive",
     providerId: "download", playback: {}, choices: { source: { pluginId: "download", servers: [], streamIndex: 0, streams: [] } },
   } as unknown as PreparedMedia : null;
-  if (loading || !media) return <div className="fixed inset-0 z-[100] bg-black text-white grid place-items-center"><div className="text-center"><p>{error || "正在读取本地下载…"}</p>{error && <button className="mt-4 px-4 py-2 rounded-lg bg-white/15" onClick={close}>返回</button>}</div></div>;
+  if (loading || !media || !resumeReady) return <div className="fixed inset-0 z-[100] bg-black text-white grid place-items-center"><div className="text-center"><p>{error || "正在读取本地下载…"}</p>{error && <button className="mt-4 px-4 py-2 rounded-lg bg-white/15" onClick={close}>返回</button>}</div></div>;
   return <div className="fixed inset-0 z-[100] bg-black">
-    <Feed key={`${playback!.id}:${reloadKey}`} media={media} position={0} active title={item?.mediaTitle || playback!.title} author="本地下载" episodeLabel={item?.episodeLabel || `第 ${index + 1} 集`} episodeCount={ordered.length}
+    <Feed key={`${playback!.id}:${reloadKey}`} media={media} position={startPosition} active title={item?.mediaTitle || playback!.title} author="本地下载" episodeLabel={item?.episodeLabel || `第 ${index + 1} 集`} episodeCount={ordered.length}
       mode="full" playIntent={1} poster={item?.poster} onBack={close}
-      onNextEpisode={index + 1 < ordered.length ? () => setIndex(index + 1) : undefined}
-      onPreviousEpisode={index > 0 ? () => setIndex(index - 1) : undefined}
+      onNextEpisode={index + 1 < ordered.length ? () => switchTo(index + 1) : undefined}
+      onPreviousEpisode={index > 0 ? () => switchTo(index - 1) : undefined}
       onEnded={() => { saveProgress(true); if (index + 1 < ordered.length) setIndex(index + 1); }}
-      onPosition={(time, duration) => { lastProgress.current = Date.now(); positionRef.current = time; durationRef.current = duration; if (Date.now() - lastSaved.current > 5000) saveProgress(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; setReloadKey(value => value + 1); } }} onPlaying={onPlaying} onStopped={() => { playing.current = false; saveProgress(); }} panels={{ episodes: episodesPanel }} />
+      onPosition={(time, duration) => { lastProgress.current = Date.now(); positionRef.current = time; durationRef.current = duration; if (Date.now() - lastSaved.current > 5000) saveProgress(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; reload(); } }} onPlaying={onPlaying} onStopped={() => { playing.current = false; saveProgress(); }} panels={{ episodes: episodesPanel }} />
   </div>;
 }
