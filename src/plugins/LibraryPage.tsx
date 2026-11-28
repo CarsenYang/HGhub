@@ -57,10 +57,13 @@ const httpAsset = (value: ImageRef | undefined): ImageRef | undefined => {
 
 function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: string; open: () => void }) {
   const image = group.poster || cover;
-  return <button className="hpp-download-card" onClick={open}>
-    <div className="hpp-poster">{image ? <img src={image} alt="" loading="lazy"/> : <span>{group.title.slice(0, 2)}</span>}</div>
-    <strong>{group.title}</strong>
-  </button>;
+  /* 与插件页的片库卡片同源：同样的海报尺寸、圆角和字号，按钮不带背景或内边距。 */
+  return <article className="hpp-local-entry">
+    <button className="hpp-library-cover" onClick={open}>
+      <div className="hpp-poster">{image ? <img src={image} alt="" loading="lazy"/> : <span>{group.title.slice(0, 2)}</span>}</div>
+      <h3>{group.title}</h3>
+    </button>
+  </article>;
 }
 
 /** 下载海报墙按片源批量取封面：逐张建会话会在下载很多时触发媒体会话数超限。 */
@@ -108,18 +111,21 @@ function formatBytes(bytes: number) {
 
 /** 有本地下载时优先离线播放，避免插件不可用时报“调用插件超时”。 */
 export function useOfflinePlayback() {
-  const [queue, setQueue] = useState<{ items: DownloadRecord[]; initialId: string } | null>(null);
+  const host = useHost();
+  const [queue, setQueue] = useState<{ items: DownloadRecord[]; initialId: string; initialPosition?: number } | null>(null);
   const play = async (pluginId: string, mediaId: string, episodeId?: string) => {
     try {
       const records = await pluginCommand<DownloadRecord[]>("downloads.list");
       const done = records.filter(record => record.pluginId === pluginId && record.mediaId === mediaId && record.status === "done");
       if (!done.length) return false;
       const target = (episodeId && done.find(record => record.episodeId === episodeId)) || done[0];
-      setQueue({ items: done, initialId: target.id });
+      const last = host.library.find(entry => entry.pluginId === pluginId && entry.mediaId === mediaId)?.lastProgress;
+      const initialPosition = last && last.episodeId === target.episodeId && last.completed !== true ? last.positionSec : undefined;
+      setQueue({ items: done, initialId: target.id, initialPosition });
       return true;
     } catch { return false; }
   };
-  return { play, node: queue ? <DownloadPlayer items={queue.items} initialId={queue.initialId} onClose={() => setQueue(null)} /> : null };
+  return { play, node: queue ? <DownloadPlayer items={queue.items} initialId={queue.initialId} initialPosition={queue.initialPosition} onClose={() => setQueue(null)} /> : null };
 }
 
 export default function LibraryPage({ open, manage, settings }: { open: OpenMedia; manage: (id?: string) => void; settings: () => void }) {
@@ -168,7 +174,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     return () => { live = false; };
   }, [kind, visible, request, host]);
   const [downloads, setDownloads] = useState<DownloadRecord[]>([]);
-  const [downloadQueue, setDownloadQueue] = useState<{ items: DownloadRecord[]; initialId: string } | null>(null);
+  const [downloadQueue, setDownloadQueue] = useState<{ items: DownloadRecord[]; initialId: string; initialPosition?: number } | null>(null);
   const [selectedDownloadKey, setSelectedDownloadKey] = useState<string | null>(null);
   useEffect(() => {
     if (kind !== "downloads") return;
@@ -178,9 +184,9 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     const timer = window.setInterval(load, 1500);
     return () => { live = false; window.clearInterval(timer); };
   }, [kind]);
-  const playDownload = (record: DownloadRecord) => {
+  const playDownload = (record: DownloadRecord, initialPosition?: number) => {
     const group = groupDownloads(visibleDownloads).find(value => value.key === `${record.pluginId}:${record.mediaId}`);
-    if (group) setDownloadQueue({ items: group.items, initialId: record.id });
+    if (group) setDownloadQueue({ items: group.items, initialId: record.id, initialPosition });
     else setError("下载记录不完整");
   };
   const retryDownload = async (record: DownloadRecord) => {
@@ -257,7 +263,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     <Notice error={error || host.error}/>{notice && <p role="status">{notice}</p>}
     {kind === "downloads" ? <>
       <div className="hpp-library-toolbar"><span>{downloadGroups.length} 部作品 · 本地离线</span></div>
-      <section className="hpp-download-grid">{downloadGroups.map(group => <DownloadCard key={group.key} group={group} cover={downloadCovers[group.key]} open={() => { setError(""); setSelectedDownloadKey(group.key); }}/>)}</section>
+      <section className="hpp-local-library">{downloadGroups.map(group => <DownloadCard key={group.key} group={group} cover={downloadCovers[group.key]} open={() => { setError(""); setSelectedDownloadKey(group.key); }}/>)}</section>
       {!downloadGroups.length && <div className="hpp-empty"><IDownload size={36}/><h2>还没有下载</h2><p>在作品详情页打开下载，选择本页剧集。</p></div>}
     </> : kind === "cloud" ? <><p className="hpp-library-caption">登录各片源，查看它们的收藏与观看记录。</p>{accounts.map(p=><Account key={p.meta.id+p.revision} plugin={p} open={open} manage={()=>manage(p.meta.id)}/>)}{!accounts.length&&<div className="hpp-empty"><IUser size={36}/><h2>还没有可用的片源账号</h2><p>添加支持账号或云端片库的数据源后，即可在这里查看。</p><button onClick={()=>manage()}>前往插件中心</button></div>}</> : <>
       <div className="hpp-library-toolbar"><span>{visible.length} 部作品 · 仅保存在本机</span>{kind==="favorite"?<><button aria-pressed={trackingOnly} onClick={()=>setTrackingOnly(v=>!v)}>只看追更</button>{trackingOnly&&<button disabled={busy} onClick={()=>void checkUpdates()}>检查追更</button>}</>:<button disabled={!visible.length} onClick={()=>{if(window.confirm("清空本机观看历史？收藏不会被删除。"))void pluginCommand("library.history.clear").then(host.refreshLibrary).catch(e=>setError(pluginError(e)));}}>清空观看历史</button>}</div>
@@ -270,21 +276,21 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
     favorite={!!selectedEntry?.favorite}
     onFavorite={() => { if (selectedFavoriteItem) void host.put(selectedDownloadGroup.pluginId, selectedFavoriteItem, { favorite: !selectedEntry?.favorite }).catch(e => setError(pluginError(e))); }}
     onClose={() => setSelectedDownloadKey(null)}
-    onPlay={() => { if (resumeTarget) { setSelectedDownloadKey(null); playDownload(resumeTarget); } }}
+    onPlay={() => { const last = selectedEntry?.lastProgress; if (resumeTarget) { setSelectedDownloadKey(null); playDownload(resumeTarget, last && last.episodeId === resumeTarget.episodeId && last.completed !== true ? last.positionSec : undefined); } }}
     playLabel={resumeTarget ? (lastWatched ? "继续播放" : "播放") : "暂无可播放剧集"}
     busy={!selectedDone.length} error={error} onRetry={() => setError("")}>
     <div className="hg-episode-picker">
       <div className="hg-section-title"><h3>剧集</h3><span>共 {selectedDownloads.length} 集</span></div>
       <div className="hpp-episodes">{selectedDownloads.map((record, position) => {
         const status = record.status === "done" ? "" : record.status === "downloading" ? "下载中" : record.status === "paused" ? "已暂停" : record.status === "queued" ? "等待" : record.status === "failed" ? "失败" : record.status;
-        return <button key={record.id} type="button" disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); playDownload(record); }} title={record.episodeLabel || record.title}>
+        return <button key={record.id} type="button" disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); const last = selectedEntry?.lastProgress; playDownload(record, last && last.episodeId === record.episodeId && last.completed !== true ? last.positionSec : undefined); }} title={record.episodeLabel || record.title}>
           {record.episodeIndex ?? position + 1}{status && <small>{status}</small>}
         </button>;
       })}</div>
     </div>
     <div className="hg-detail-secondary"><details><summary>下载管理</summary>
       <div className="hpp-download-episodes-list">{selectedDownloads.map(record => <div key={record.id} className="hpp-download-episode">
-        <button disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); playDownload(record); }}>{record.episodeLabel || record.title}</button>
+        <button disabled={record.status !== "done"} onClick={() => { setSelectedDownloadKey(null); const last = selectedEntry?.lastProgress; playDownload(record, last && last.episodeId === record.episodeId && last.completed !== true ? last.positionSec : undefined); }}>{record.episodeLabel || record.title}</button>
         <small>{record.status === "done" ? formatBytes(record.bytes) : record.status === "downloading" ? `${record.done}/${record.total || "?"} · ${formatBytes(record.bytes)}` : record.status === "paused" ? `已暂停 · ${formatBytes(record.bytes)}` : record.status === "queued" ? "等待下载" : record.status === "failed" ? (record.error || "下载失败") : record.status}</small>
         {record.total > 0 && <progress max={record.total} value={record.done}/>}
         {record.status === "downloading" && <button onClick={() => void pauseDownload(record)}>暂停</button>}
@@ -294,7 +300,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       </div>)}</div>
     </details></div>
   </MediaDetailSheet>}
-  {downloadQueue && <DownloadPlayer items={downloadQueue.items} initialId={downloadQueue.initialId} onClose={() => setDownloadQueue(null)} />}
+  {downloadQueue && <DownloadPlayer items={downloadQueue.items} initialId={downloadQueue.initialId} initialPosition={downloadQueue.initialPosition} onClose={() => setDownloadQueue(null)} />}
   {offline.node}</>;
 }
 export function LibraryCard({entry,open,history,fail,cover,playOffline}:{entry:LibraryEntry;open:OpenMedia;history:boolean;fail:(error:string)=>void;cover?:string;playOffline?:(pluginId:string,mediaId:string,episodeId?:string)=>Promise<boolean>}) {

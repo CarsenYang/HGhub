@@ -102,6 +102,19 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   }, [prefetch, environmentKey]);
   useEffect(() => { if (!active || !fullPlayback || detailOpen) prefetch.clear(); }, [active, fullPlayback, detailOpen, prefetch]);
   const entry = host.library.find(e => libraryKey(e.pluginId, e.mediaId) === libraryKey(plugin.meta.id, mediaId));
+  const entryRef = useRef(entry); entryRef.current = entry;
+  /* 进度键包含 playlistId：保存与读取的列表 id 不一致时按无 playlistId 再查，最后退回片库条目上的 lastProgress。 */
+  const readProgress = async (episodeId: string, listId?: string): Promise<LocalProgress | null> => {
+    const base: Record<string, unknown> = { pluginId: plugin.meta.id, mediaId, episodeId };
+    if (listId) base.playlistId = listId;
+    let saved = await request<LocalProgress | null>('library.progress.get', base).catch(() => null);
+    if (!saved && listId) saved = await request<LocalProgress | null>('library.progress.get', { pluginId: plugin.meta.id, mediaId, episodeId }).catch(() => null);
+    if (!saved) {
+      const last = entryRef.current?.lastProgress;
+      if (last && last.episodeId === episodeId) saved = last;
+    }
+    return saved ?? null;
+  };
   const canPlay = plugin.enabled && ["ready", "unloaded"].includes(plugin.status);
   const progress = useMemo(() => pluginProgressReporter(plugin.meta.id, mediaId, plugin.methods.includes("progress.report")), [plugin.meta.id, mediaId, plugin.revision]);
   useEffect(() => () => progress.pause(), [progress]);
@@ -188,7 +201,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       };
       const [preparedResult, savedResult] = await Promise.allSettled([
         prepared(),
-        reason === 'play' ? request<LocalProgress | null>('library.progress.get', { pluginId: plugin.meta.id, mediaId, playlistId: listId, episodeId: ep.id }) : Promise.resolve(null),
+        reason === 'play' ? readProgress(ep.id, listId) : Promise.resolve(null),
       ]);
       if (preparedResult.status === 'rejected') throw preparedResult.reason;
       const r = preparedResult.value;
