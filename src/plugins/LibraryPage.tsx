@@ -23,7 +23,8 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
     setCovers({});
     const groups = new Map<string, { assets: NonNullable<LibraryEntry["item"]["cover"]>[]; keys: string[] }>();
     for (const entry of entries) {
-      const asset = entry.item.cover || entry.item.backdrop;
+      const cached = readMediaItem(entry.pluginId, entry.mediaId) ?? readMediaItemByTitle(entry.pluginId, entry.item.title, entry.item.year, entry.item.type);
+      const asset = entry.item.cover || entry.item.backdrop || cached?.cover || cached?.backdrop;
       if (!asset) continue;
       const group = groups.get(entry.pluginId) || { assets: [], keys: [] };
       group.assets.push(asset);
@@ -318,8 +319,7 @@ export function LibraryCard({entry,open,history,fail,cover,playOffline}:{entry:L
     })();
   };
   const host=useHost(),plugin=host.sources.find(p=>p.meta.id===entry.pluginId),installed=host.plugins.find(p=>p.meta.id===entry.pluginId);
-  const cached=readMediaItem(entry.pluginId,entry.mediaId) ?? readMediaItemByTitle(entry.pluginId,entry.item.title,entry.item.year,entry.item.type);
-  const asset=entry.item.cover||entry.item.backdrop||cached?.cover||cached?.backdrop,urls=useAssetUrls(entry.pluginId,!cover&&plugin&&asset?[asset]:[]),image=cover||urls[0],progress=entry.lastProgress;
+  const image=cover,progress=entry.lastProgress;
   return <article className="hpp-local-entry"><button className="hpp-library-cover" aria-label={history ? "继续观看" : "查看作品"} disabled={opening} onClick={activate}><div className="hpp-poster">{image?<img src={image} alt="" loading="lazy"/>:<span>{entry.item.title.slice(0,2)}</span>}<small>{!plugin?"来源不可用":entry.latestLabel|| (history?"继续观看":entry.tracking?"追更中":"已收藏")}</small>{progress?.durationSec&&<progress max={progress.durationSec} value={progress.positionSec}/>}</div><h3>{entry.item.title}</h3></button><p className="hpp-muted">{installed?.meta.name||"来源已移除"}{history&&progress?` · 看到 ${Math.floor(progress.positionSec/60)}:${String(Math.floor(progress.positionSec%60)).padStart(2,"0")}`:""}</p><details><summary aria-label={"管理作品 · "+entry.item.title}>{history?"•••":"管理作品"}</summary>{entry.favorite&&<button onClick={()=>void host.put(entry.pluginId,entry.item,{favorite:false}).catch(e=>fail(pluginError(e)))}>取消本地收藏</button>}{history&&<button onClick={()=>{if(window.confirm(`删除「${entry.item.title}」的观看历史？`))void pluginCommand("library.progress.remove",{pluginId:entry.pluginId,mediaId:entry.mediaId}).then(()=>host.refreshLibrary()).catch(e=>fail(pluginError(e)));}}>删除这条历史</button>}<AssociatedSources entry={entry} open={open}/></details></article>;
 }
 function AssociatedSources({ entry, open }: { entry: LibraryEntry; open: OpenMedia }) {

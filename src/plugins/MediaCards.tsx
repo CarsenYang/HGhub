@@ -13,8 +13,8 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/* 分类页会同时挂载很多行；限制并发批次，避免一下子占满 64 个媒体会话。 */
-const MAX_ASSET_BATCHES = 3;
+/* 分类页会同时挂载很多行；限制并发批次，避免一次建立过多会话挤占播放资源。 */
+const MAX_ASSET_BATCHES = 8;
 let activeAssetBatches = 0;
 const assetWaiters: (() => void)[] = [];
 async function withAssetSlot<T>(task: () => Promise<T>): Promise<T> {

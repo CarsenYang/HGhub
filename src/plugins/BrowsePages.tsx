@@ -78,13 +78,11 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
       }).catch(()=>{/* 预取失败留给切换后的正常加载报错 */});
     }
   },[treeKey]);
-  /* 保留已访问片源的分类页，切换回来时复用海报会话与分类状态，而不是整个重新挂载。 */
-  const [visited,setVisited]=useState<string[]>(()=>available[0]?[available[0].meta.id]:[]);
-  useEffect(()=>{const id=current?.meta.id;if(!id)return;setVisited(old=>old.includes(id)?old:[...old,id]);},[current?.meta.id]);
+  /* 只挂载当前片源：切走后立即卸载并释放封面会话，避免多个片源把宿主会话占满。 */
   return <div className="hpp-page hpp-category-page"><header className="shrink-0 px-4 pb-2" style={{paddingTop:"calc(var(--sat,0px) + 14px)"}}><h1 className="text-[24px] font-bold text-on leading-none">分类</h1></header><nav className="hpp-provider-tabs" aria-label="分类片源">{available.map(p=><button aria-pressed={current===p} className={current===p?"selected":""} key={p.meta.id} onClick={()=>setSelected(p.meta.id)}><span className="category-source-glyph" aria-hidden="true">{p.meta.name.slice(0,1)}</span>{p.meta.name}</button>)}</nav><div className="hpp-scroll"><div className="hpp-content">
     {current && openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} onClick={()=>openContent(kind,current.meta.id)}>{label} · {current.meta.name}<IChevR size={13}/></button>)}</nav>}
     {current?.methods.includes("catalog.getCategories")
-      ? available.filter(p=>p.methods.includes("catalog.getCategories")&&(p.meta.id===current.meta.id||visited.includes(p.meta.id))).map(p=><div key={p.meta.id+p.revision} hidden={p.meta.id!==current.meta.id}><CategoryOverview plugin={p} open={open}/></div>)
+      ? <div key={current.meta.id+current.revision}><CategoryOverview plugin={current} open={open}/></div>
       : !current?<EmptySources manage={manage}/>:<p className="hpp-muted">选择上方内容入口开始浏览。</p>}
   </div></div></div>;
 }
