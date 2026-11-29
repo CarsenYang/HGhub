@@ -1,0 +1,51 @@
+/* Visual reference from Minireel/HGhub: category source tabs, library section
+   tabs and history records. Markup and behaviour stay local. */
+
+/* 分类页顶部片源标签：胶囊底 + 首字方标，不再使用下划线指示。 */
+.hpp-category-page .hpp-provider-tabs {gap: 8px; padding: 0 16px 12px; min-height: 44px; border-bottom: 0}
+.hpp-page.hpp-category-page .hpp-provider-tabs button {display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 7px 12px; border-radius: var(--r-sm); background: var(--p-s1); color: var(--p-mut); font-size: 13px; font-weight: 500}
+.hpp-page.hpp-category-page .hpp-provider-tabs button[aria-pressed=true] {background: var(--p-tint); color: var(--p-primary); font-weight: 600}
+.hpp-category-page .hpp-provider-tabs button[aria-pressed=true]::after {display: none}
+.category-source-glyph {display: grid; place-items: center; width: 18px; height: 18px; flex-shrink: 0; border-radius: 4px; background: #38669a; color: #fff; font-size: 11px; line-height: 1}
+
+/* 我的片库分栏：分段控件，选中项浮起。 */
+.hpp-library-page .hpp-library-tabs {display: inline-flex; gap: 2px; padding: 4px; margin: 0 0 16px; border: 0; border-radius: var(--r-sm); background: var(--p-s3)}
+.hpp-page.hpp-library-page .hpp-library-tabs button {display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-height: 28px; padding: 0 12px; border-radius: calc(var(--r-sm) - 2px); background: transparent; color: var(--p-mut); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap}
+.hpp-page.hpp-library-page .hpp-library-tabs button:hover {background: transparent; color: var(--p-on)}
+.hpp-page.hpp-library-page .hpp-library-tabs button[aria-pressed=true] {background: var(--p-s1); color: var(--p-on); font-weight: 600; box-shadow: 0 1px 3px #0002}
+.hpp-library-page .hpp-library-tabs button[aria-pressed=true]::after {display: none}
+.hpp-library-page .hpp-library-tabs button svg {width: 15px; height: 15px; flex-shrink: 0}
+
+/* 观看历史：桌面为六列海报，移动端为带缩略图的记录列表。 */
+.hpp-library-page .library-history {grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 24px 16px}
+.hpp-library-page .library-history .hpp-local-entry {position: relative; min-width: 0}
+.hpp-library-page .library-history .hpp-library-cover {margin: 0}
+.hpp-library-page .library-history .hpp-poster {aspect-ratio: 2/3; border-radius: var(--r-md)}
+.hpp-library-page .library-history h3 {font-size: 14px; font-weight: 500; line-height: 20px; margin-top: 6px; padding-right: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.hpp-library-page .library-history p {font-size: 12px; line-height: 16px; margin-top: 2px; color: var(--p-dim)}
+.hpp-library-page .library-history details {position: relative}
+.hpp-library-page .library-history summary {list-style: none; position: absolute; right: 0; top: -48px; min-height: 24px; padding: 0 4px; text-align: right; letter-spacing: 2px; cursor: pointer}
+.hpp-library-page .library-history details[open] {z-index: 2; padding: 10px; border-radius: 6px; background: var(--p-s1); box-shadow: 0 4px 16px #0002}
+.hpp-library-page .library-history details button {margin-top: 6px; font-size: 12px}
+@media (min-width: 901px) {.hpp-library-page .library-history {grid-template-columns: repeat(6, minmax(0, 1fr))}}
+
+:is(.plat-android, .plat-ios) .hpp-library-page .hpp-library-tabs {display: flex; width: 100%; margin: 0 0 12px; padding: 4px; gap: 2px; border-radius: 8px}
+:is(.plat-android, .plat-ios) .hpp-page.hpp-library-page .hpp-library-tabs button {flex: 1; min-width: 0; padding: 0 6px; border-radius: 6px}
+
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history {display: block; padding: 4px; background: var(--p-s1); border-radius: 16px}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history .hpp-local-entry {padding: 10px 12px 10px 72px; min-height: 92px; border-radius: 12px}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history .hpp-local-entry + .hpp-local-entry {border-top: 1px solid var(--surface-border)}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history .hpp-library-cover {display: block; text-align: left}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history .hpp-poster {position: absolute; left: 12px; top: 10px; width: 48px; border-radius: 8px}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history .hpp-poster small {display: none}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history h3 {font-size: 15px; padding-right: 18px}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history p {white-space: normal; margin-top: 4px}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history details {position: static}
+html:not(.is-tv) :is(.plat-android, .plat-ios) .hpp-library-page .library-history summary {top: 10px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; letter-spacing: 1px}
+
+/* TV keeps its larger targets and typography on top of the shared treatment. */
+.is-tv .hpp-page.hpp-category-page .hpp-provider-tabs button {min-height: 44px; padding: 10px 16px; font-size: 15px}
+.is-tv .hpp-page.hpp-library-page .hpp-library-tabs button {height: auto; min-height: 44px; padding: 15px 14px; font-size: 16px}
+.is-tv .hpp-page.hpp-library-page .hpp-library-tabs svg {width: 18px; height: 18px}
+.is-tv .hpp-library-page .library-history h3 {font-size: 16px}
+.is-tv .hpp-library-page .library-history p {font-size: 13px}

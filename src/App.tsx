@@ -20,6 +20,7 @@ import "./plugins/plugins.css";
 import "./plugins/shell.css";
 import "./plugins/legacy-adapter.css";
 import "./plugins/refined-search.css";
+import "./plugins/refined-pages.css";
 import "./plugins/watch-experience.css";
 import "./plugins/tv.css";
 import HomePage from "./plugins/HomePage";
