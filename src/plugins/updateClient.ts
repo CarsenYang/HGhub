@@ -1,6 +1,6 @@
 import { pluginCommand } from "./client";
 export interface UpdatePolicy { checkOnStartup: boolean; autoInstall: boolean }
-export interface Subscription { id: string; location: string; name: string; description: string }
+export interface Subscription { id: string; location: string; name: string; description: string; mature: boolean }
 export interface UpdateNotice { id: string; name: string; version: string; installedVersion: string; status: "available" | "deferred" | "installed" | "current" | "failed"; error?: { message: string } }
 export interface UpdateState {
   policy: UpdatePolicy; subscriptions: Subscription[]; items: UpdateNotice[]; checking: boolean; changed: boolean;

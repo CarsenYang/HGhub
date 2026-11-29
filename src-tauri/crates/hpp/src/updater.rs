@@ -19,6 +19,8 @@ pub struct Subscription {
     pub location: String,
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub mature: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,13 +166,22 @@ impl Updater {
             if let Some(existing) = s.subscriptions.iter_mut().find(|v| v.location == location) {
                 existing.name = preview.name;
                 existing.description = preview.description;
+                existing.mature = preview.mature;
             } else {
                 s.subscriptions.push(Subscription {
                     id: uuid::Uuid::new_v4().to_string(),
                     location,
                     name: preview.name,
                     description: preview.description,
+                    mature: preview.mature,
                 });
+            }
+        })
+    }
+    pub(super) fn subscription_mature_set(&self, id: &str, mature: bool) -> Result<()> {
+        self.change(|s| {
+            if let Some(v) = s.subscriptions.iter_mut().find(|v| v.id == id) {
+                v.mature = mature;
             }
         })
     }
@@ -242,8 +253,14 @@ impl PluginManager {
     }
     pub async fn subscription_refresh(&self, id: &str, request_id: &str) -> Result<ImportPreview> {
         let subscription = self.updater.subscription_get(id)?;
-        self.preview_import(vec![subscription.location], request_id)
-            .await
+        let preview = self
+            .preview_import(vec![subscription.location.clone()], request_id)
+            .await?;
+        // 列表可能新增或移除成人条目，刷新时同步订阅分级，避免订阅列表一直沿用保存时的标记。
+        if let Some(list) = preview.subscriptions.first() {
+            self.updater.subscription_mature_set(id, list.mature)?;
+        }
+        Ok(preview)
     }
     pub(super) async fn capture_updates(&self, candidates: &[Candidate]) -> Result<()> {
         if candidates.is_empty() {
@@ -453,6 +470,7 @@ mod tests {
                 location: "https://list.example/index.json#fragment".into(),
                 name: "虚构列表".into(),
                 description: "test".into(),
+                mature: false,
             })
             .unwrap();
         drop(updater);
@@ -485,5 +503,37 @@ mod tests {
             .subscription_remove(&state.subscriptions[0].id)
             .unwrap();
         assert!(updater.state().subscriptions.is_empty());
+    }
+
+    #[test]
+    fn subscription_maturity_persists_and_defaults_to_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = Updater::open(dir.path().into()).unwrap();
+        updater
+            .subscription_save(SubscriptionPreview {
+                location: "https://list.example/adult.json".into(),
+                name: "成人列表".into(),
+                description: String::new(),
+                mature: true,
+            })
+            .unwrap();
+        let state = updater.state();
+        assert!(state.subscriptions[0].mature);
+        updater
+            .subscription_mature_set(&state.subscriptions[0].id, false)
+            .unwrap();
+        assert!(!updater.state().subscriptions[0].mature);
+        drop(updater);
+        // 升级前保存的订阅记录没有 mature 字段，应继续可见。
+        let path = dir.path().join("updates.json");
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        saved["subscriptions"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("mature");
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let updater = Updater::open(dir.path().into()).unwrap();
+        assert!(!updater.state().subscriptions[0].mature);
     }
 }
