@@ -11,22 +11,12 @@ import { PageLoadMore, usePagedPlugin } from "./usePagedPlugin";
 import SearchPosters from "./SearchPosters";
 import { CAT_ICONS, IGrid, IChevR, IBack, ISearch, IClose, ISettings, IFireF } from "../icons";
 
-// Cache fulfilled metadata only. A view owns its in-flight request and may cancel it.
-const CATEGORY_TREE_CACHE = "hpp.categoryTreeCache";
-function readCategoryTrees(): [string, { revision: string; tree: Category[] }][] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(CATEGORY_TREE_CACHE) || "{}") as Record<string, { revision?: unknown; tree?: unknown }>;
-    return Object.entries(raw)
-      .filter(([, v]) => typeof v?.revision === "string" && Array.isArray(v.tree))
-      .map(([id, v]) => [id, { revision: v.revision as string, tree: v.tree as Category[] }]);
-  } catch { return []; }
-}
-const categoryTrees = new Map<string, { revision: string; tree: Category[] }>(readCategoryTrees());
+// Cache fulfilled metadata only, in memory like upstream. Persisting trees makes the category page parse a large JSON first.
+const categoryTrees = new Map<string, { revision: string; tree: Category[] }>();
 let sessionCategoryPlugin = "";
 const sessionCategoryDrills = new Map<string, string>();
 export function rememberCategoryTree(pluginId: string, revision: string, tree: Category[]) {
   categoryTrees.set(pluginId, { revision, tree });
-  try { localStorage.setItem(CATEGORY_TREE_CACHE, JSON.stringify(Object.fromEntries(categoryTrees))); } catch { /* 内存缓存仍可用 */ }
 }
 
 export function cachedCategoryTree(pluginId: string, revision: string): Category[] | null {
@@ -67,17 +57,6 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
   const {sources}=useHost(),available=sources.filter(p=>["catalog.getCategories","home.getSections","live.resolve","articles.list","feed.list"].some(m=>p.methods.includes(m))),[selected,setSelected]=useState(()=>sessionCategoryPlugin);
   useEffect(()=>{sessionCategoryPlugin=selected;},[selected]);
   const current=available.find(p=>p.meta.id===selected)||available[0];
-  /* 进入分类页就预取其他片源的分类树，切换页签时直接渲染，不再等网络请求。 */
-  const prefetch=usePluginRequests(),treeSources=available.filter(p=>p.methods.includes("catalog.getCategories")),treeKey=treeSources.map(p=>p.meta.id+p.revision).join("|");
-  useEffect(()=>{
-    if(!treeKey)return;
-    for(const p of treeSources){
-      if(categoryTrees.has(p.meta.id))continue;
-      void prefetch.read<Category[]>(p,"catalog.getCategories",{}).then(tree=>{
-        if(!categoryTrees.has(p.meta.id))rememberCategoryTree(p.meta.id,p.revision,tree);
-      }).catch(()=>{/* 预取失败留给切换后的正常加载报错 */});
-    }
-  },[treeKey]);
   /* 只挂载当前片源：切走后立即卸载并释放封面会话，避免多个片源把宿主会话占满。 */
   return <div className="hpp-page hpp-category-page"><header className="shrink-0 px-4 pb-2" style={{paddingTop:"calc(var(--sat,0px) + 14px)"}}><h1 className="text-[24px] font-bold text-on leading-none">分类</h1></header><nav className="hpp-provider-tabs" aria-label="分类片源">{available.map(p=><button aria-pressed={current===p} className={current===p?"selected":""} key={p.meta.id} onClick={()=>setSelected(p.meta.id)}><span className="category-source-glyph" aria-hidden="true">{p.meta.name.slice(0,1)}</span>{p.meta.name}</button>)}</nav><div className="hpp-scroll"><div className="hpp-content">
     {current && openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} onClick={()=>openContent(kind,current.meta.id)}>{label} · {current.meta.name}<IChevR size={13}/></button>)}</nav>}
@@ -87,17 +66,17 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
   </div></div></div>;
 }
 function CategoryOverview({plugin,open}:{plugin:InstalledPlugin;open:OpenMedia}) {
-  const cachedTree=categoryTrees.get(plugin.meta.id), initialTree=cachedTree?.tree||[];
+  const cachedTree=categoryTrees.get(plugin.meta.id), initialTree=cachedTree?.revision===plugin.revision?cachedTree.tree:[];
   const findCategory=(list:Category[],id:string):Category|null=>{for(const item of list){if(item.id===id)return item;const child=item.children?findCategory(item.children,id):null;if(child)return child;}return null;};
   const initialDrill=(()=>{const id=sessionCategoryDrills.get(plugin.meta.id);return id?findCategory(initialTree,id):null;})();
   const request=usePluginRequests(),[tree,setTree]=useState<Category[]>(initialTree),[selected,setSelected]=useState<Category|null>(initialDrill),[error,setError]=useState(""),[busy,setBusy]=useState(initialTree.length===0),[attempt,setAttempt]=useState(0);
   useEffect(()=>{if(selected)sessionCategoryDrills.set(plugin.meta.id,selected.id);else sessionCategoryDrills.delete(plugin.meta.id);},[selected,plugin.meta.id]);
-  useEffect(()=>{let live=true;setError("");const cached=categoryTrees.get(plugin.meta.id);if(cached){setTree(cached.tree);setBusy(false);return ()=>{live=false;};}setBusy(true);void request.read<Category[]>(plugin,"catalog.getCategories",{}).then(tree=>{if(live){rememberCategoryTree(plugin.meta.id,plugin.revision,tree);setTree(tree);}}).catch(e=>{if(live)setError(pluginError(e));}).finally(()=>{if(live)setBusy(false);});return()=>{live=false;request.cancelAll();};},[plugin.meta.id,plugin.revision,attempt,request]);
+  useEffect(()=>{let live=true;setError("");const cached=categoryTrees.get(plugin.meta.id);if(cached?.revision===plugin.revision){setTree(cached.tree);setBusy(false);return ()=>{live=false;};}setBusy(true);void request<Category[]>("call",{id:plugin.meta.id,method:"catalog.getCategories",args:{}}).then(tree=>{if(live){rememberCategoryTree(plugin.meta.id,plugin.revision,tree);setTree(tree);}}).catch(e=>{if(live)setError(pluginError(e));}).finally(()=>{if(live)setBusy(false);});return()=>{live=false;request.cancelAll();};},[plugin.meta.id,plugin.revision,attempt,request]);
   if(selected)return <><button className="hpp-back" onClick={()=>setSelected(null)}><IBack size={17}/>全部分类</button><h2>{selected.label}</h2><CategorySource key={selected.id} plugin={plugin} open={open} initialCategory={selected.id}/></>;
   return <><Notice error={error}/>{error&&<button onClick={()=>setAttempt(v=>v+1)}>重试分类</button>}{busy?<div className="hpp-skeleton" aria-label="正在加载分类"/>:tree.map(category=><CategoryPreview key={category.id} plugin={plugin} category={category} open={open} all={()=>setSelected(category)}/>)}{!busy&&!error&&!tree.length&&<div className="hpp-empty"><IGrid size={36}/><h2>这里还没有分类</h2><p>片源暂未提供分类内容。</p></div>}{!!tree.length&&<p className="hpp-end-note">— 已展示全部分类 —</p>}</>;
 }
 function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;category:Category;open:OpenMedia;all:()=>void}) {
-  const list=usePagedPlugin<MediaItem>({plugin,method:"catalog.list",args:{categoryId:category.children?.[0]?.id||category.id},limit:8});
+  const list=usePagedPlugin<MediaItem>({plugin,method:"catalog.list",args:{categoryId:category.children?.[0]?.id||category.id},limit:8,cache:false});
   const Icon=CAT_ICONS[category.label]||IGrid;
   return <section className="hpp-category-preview legacy-category-preview mb-5 a-rise" aria-label={category.label}>
     <button onClick={all} className="legacy-category-heading w-full flex items-center gap-2.5 mb-2.5 text-left pressable group"><span className="w-[36px] h-[36px] rounded-(--r-sm) tonal flex items-center justify-center shrink-0 text-primary"><Icon size={19} strokeWidth={1.9}/></span><span className="flex-1 min-w-0"><span className="block text-[15.5px] font-semibold text-on leading-tight">{category.label}</span><span className="block text-[10.5px] text-mut mt-0.5 truncate">{category.children?.map(c=>c.label).join(" · ")||plugin.meta.name}</span></span><span className="flex items-center gap-0.5 text-[11.5px] text-mut">全部<IChevR size={14}/></span></button>
@@ -107,10 +86,10 @@ function CategoryPreview({plugin,category,open,all}:{plugin:InstalledPlugin;cate
   </section>;
 }
 function CategorySource({plugin:p,open,initialCategory}:{plugin:InstalledPlugin;open:OpenMedia;initialCategory?:string}) {
-  const cachedTree=categoryTrees.get(p.meta.id), initialTree=cachedTree?.tree||[];
+  const cachedTree=categoryTrees.get(p.meta.id), initialTree=cachedTree?.revision===p.revision?cachedTree.tree:[];
   const metadata=usePluginRequests(),[tree,setTree]=useState<Category[]>(initialTree),[category,setCategory]=useState(""),[error,setError]=useState(""),[filters,setFilters]=useState<Filter[]>([]),[sorts,setSorts]=useState<FilterOption[]>([]),[values,setValues]=useState<Record<string,string[]>>({}),[sort,setSort]=useState("");
-  const list=usePagedPlugin<MediaItem>({plugin:p,method:"catalog.list",args:{categoryId:category,filters:values,sort:sort||undefined},enabled:!!category});
-  useEffect(()=>{let live=true;const cached=categoryTrees.get(p.meta.id);const load=cached?Promise.resolve(cached.tree):metadata.read<Category[]>(p,"catalog.getCategories",{});void load.then(r=>{if(live){rememberCategoryTree(p.meta.id,p.revision,r);setTree(r);const selected=r.find(c=>c.id===initialCategory);setCategory(selected?.children?.[0]?.id||initialCategory||r[0]?.children?.[0]?.id||r[0]?.id||"");}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[p.meta.id,p.revision,metadata]);
+  const list=usePagedPlugin<MediaItem>({plugin:p,method:"catalog.list",args:{categoryId:category,filters:values,sort:sort||undefined},enabled:!!category,cache:false});
+  useEffect(()=>{let live=true;const cached=categoryTrees.get(p.meta.id);const hit=cached?.revision===p.revision?cached:undefined;const load=hit?Promise.resolve(hit.tree):metadata<Category[]>("call",{id:p.meta.id,method:"catalog.getCategories",args:{}});void load.then(r=>{if(live){rememberCategoryTree(p.meta.id,p.revision,r);setTree(r);const selected=r.find(c=>c.id===initialCategory);setCategory(selected?.children?.[0]?.id||initialCategory||r[0]?.children?.[0]?.id||r[0]?.id||"");}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[p.meta.id,p.revision,metadata]);
   useEffect(()=>{let live=true;setValues({});setSort("");const c=tree.flatMap(c=>[c,...c.children||[]]).find(c=>c.id===category);setFilters(c?.filters||[]);setSorts(c?.sorts||[]);if(category&&p.methods.includes("catalog.getFilters"))void metadata<{filters?:Filter[];sorts?:FilterOption[]}>("call",{id:p.meta.id,method:"catalog.getFilters",args:{categoryId:category}}).then(r=>{if(live){setFilters(r.filters||[]);setSorts(r.sorts||[]);}}).catch(e=>{if(live)setError(pluginError(e));});return()=>{live=false;};},[category]);
   return <><div className="hpp-category-tree">{tree.map(c=><div key={c.id}><button aria-pressed={category===c.id} className={category===c.id?"selected":""} onClick={()=>setCategory(c.id)}>{c.label}</button>{c.children?.map(child=><button key={child.id} aria-pressed={category===child.id} className={category===child.id?"selected":""} onClick={()=>setCategory(child.id)}>{child.label}</button>)}</div>)}</div><FilterControls filters={filters} values={values} change={setValues}/>{!!sorts.length&&<label>排序 <select aria-label="分类排序" value={sort} onChange={e=>setSort(e.target.value)}><option value="">默认</option>{sorts.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>}<Notice error={error||list.error||list.warning}/>{list.error&&<button onClick={list.retry}>重试分类</button>}{list.busy&&!list.page?<div className="hpp-skeleton"/>:<MediaCards pluginId={p.meta.id} items={list.page?.items||[]} open={i=>open(p.meta.id,i.id)}/>}<PageLoadMore next={list.page?.next} busy={list.busy} error={list.error} more={list.more}/></>;
 }
@@ -200,17 +179,12 @@ export function categoryTreeStats(pluginId?: string) {
 }
 export function clearCategoryTree(pluginId?: string) {
   if (pluginId) categoryTrees.delete(pluginId); else categoryTrees.clear();
-  try {
-    const raw = JSON.parse(localStorage.getItem(CATEGORY_TREE_CACHE) || "{}") as Record<string, unknown>;
-    if (pluginId) delete raw[pluginId]; else for (const key of Object.keys(raw)) delete raw[key];
-    localStorage.setItem(CATEGORY_TREE_CACHE, JSON.stringify(raw));
-  } catch { /* best-effort */ }
 }
 
 
 if (typeof window !== "undefined") {
+  try { localStorage.removeItem("hpp.categoryTreeCache"); } catch { /* 旧版本缓存 */ }
   window.addEventListener("hpp.changed", () => {
     categoryTrees.clear();
-    try { localStorage.removeItem(CATEGORY_TREE_CACHE); } catch { /* best-effort */ }
   });
 }

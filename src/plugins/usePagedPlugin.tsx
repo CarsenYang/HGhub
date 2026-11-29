@@ -48,14 +48,14 @@ export function seedPageCache<T extends { id: string }>(plugin: InstalledPlugin,
 }
 
 /** Append by opaque ID; consumed cursors belong to one query, including under StrictMode. */
-export function usePagedPlugin<T extends { id: string }>({ plugin, method, args = {}, limit = 40, enabled = true }: {
-  plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean;
+export function usePagedPlugin<T extends { id: string }>({ plugin, method, args = {}, limit = 40, enabled = true, cache = true }: {
+  plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean; cache?: boolean;
 }) {
   const request = usePluginRequests(), epoch = useRef(0), lock = useRef(false), consumed = useRef(new Set<string>());
   const key = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit, enabled]);
   const cacheKey = JSON.stringify([plugin.meta.id, method, args, limit]);
   const [page, setPage] = useState<Page<T> | null>(() => {
-    if (!enabled) return null;
+    if (!enabled || !cache) return null;
     return (pageCache.get(cacheKey)?.page ?? readDiskPage(cacheKey)?.page ?? null) as Page<T> | null;
   });
   const current = useRef<Page<T> | null>(page), failed = useRef<string | undefined>(undefined);
@@ -76,7 +76,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       const repeated = result.next !== undefined && result.next !== null && consumed.current.has(result.next);
       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
-      if (cursor === undefined) { rememberPage(cacheKey, current.current); writeDiskPage(cacheKey, current.current); }
+      if (cache && cursor === undefined) { rememberPage(cacheKey, current.current); writeDiskPage(cacheKey, current.current); }
       const mediaItems = items.filter(item => typeof (item as unknown as MediaItem).title === "string" && !Object.prototype.hasOwnProperty.call(item, "items"));
       if (mediaItems.length) rememberMediaItems(plugin.meta.id, mediaItems as unknown as MediaItem[]);
     } catch (e) { if (!silent && n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
@@ -84,15 +84,15 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
   };
   useEffect(() => {
     epoch.current++; lock.current = false; consumed.current.clear();
-    const memory = enabled ? pageCache.get(cacheKey) : undefined;
+    const memory = enabled && cache ? pageCache.get(cacheKey) : undefined;
     const freshMemory = memory && Date.now() - memory.at <= PAGE_CACHE_TTL ? memory : undefined;
-    const cached = enabled ? (freshMemory ?? readDiskPage(cacheKey) ?? undefined) : undefined;
+    const cached = enabled && cache ? (freshMemory ?? readDiskPage(cacheKey) ?? undefined) : undefined;
     current.current = (cached?.page as Page<T> | undefined) ?? null;
     setPage(current.current); setError(""); setWarning(""); setBusy(false);
     if (enabled && !cached) void load();
     else if (enabled && cached && Date.now() - cached.at > 5 * 60_000) void load(undefined, true, true);
     return () => { epoch.current++; lock.current = false; request.cancelAll(); };
-  }, [key, request]);
+  }, [key, request, cache]);
   return { page, busy, error, warning, refresh: () => load(undefined, true), retry: () => load(failed.current, true), more: () => load(current.current?.next || undefined) };
 }
 
