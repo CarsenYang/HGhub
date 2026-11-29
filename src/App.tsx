@@ -6,7 +6,6 @@ import ResizeHandles from "./components/ResizeHandles";
 import Plugins from "./pages/Plugins";
 import { HostProvider, useHost } from "./plugins/HostContext";
 import { BrowseFrame, PluginRecommendations, PluginCategory, PluginSearch, clearCategoryTree } from "./plugins/BrowsePages";
-import { clearPageCache } from "./plugins/usePagedPlugin";
 import PluginMediaDetail from "./plugins/PluginMediaDetail";
 import LibraryPage from "./plugins/LibraryPage";
 import ApplicationSettings from "./plugins/ApplicationSettings";
@@ -99,7 +98,7 @@ function Application() {
       pulling = false;
       if (eligible && distance > PULL_THRESHOLD && !refreshing) {
         setRefreshing(true); setPullDistance(0);
-        clearPageCache(); clearCategoryTree();
+        clearCategoryTree();
         setRefreshEpoch(value => value + 1);
         window.dispatchEvent(new Event("hpp.pullrefresh"));
         void host.reload().catch(() => {}); void host.refreshLibrary().catch(() => {});

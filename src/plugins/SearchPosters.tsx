@@ -1,7 +1,5 @@
 import { IHeartF, IPlayF } from "../icons";
 import { useAssetUrls } from "./MediaCards";
-import { useEffect } from "react";
-import { readMediaItem, readMediaItemByTitle, rememberMediaItems } from "./mediaMetadataCache";
 import type { SearchHit } from "./searchModel";
 
 const count = (n: number) => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}万` : String(n);
@@ -9,15 +7,8 @@ type Poster = { hit: SearchHit; group: SearchHit[]; index: number };
 
 // Reuses the historical WaterfallCard presentation; each plugin prepares its own protected images in a batch.
 function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; posters: Poster[]; name: string; open: (group: SearchHit[]) => void }) {
-  const rows = posters.map(p => {
-    const item = p.hit.item;
-    if (item.cover || item.backdrop) return p;
-    const cached = readMediaItem(pluginId, item.id) ?? readMediaItemByTitle(pluginId, item.title, item.year, item.type);
-    return cached?.cover || cached?.backdrop ? { ...p, hit: { ...p.hit, item: { ...item, cover: item.cover ?? cached.cover, backdrop: item.backdrop ?? cached.backdrop } } } : p;
-  });
+  const rows = posters;
   const urls = useAssetUrls(pluginId, rows.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []));
-  const signature = JSON.stringify(rows.map(p => [p.hit.item.id, p.hit.item.cover, p.hit.item.backdrop]));
-  useEffect(() => { rememberMediaItems(pluginId, rows.map(p => p.hit.item)); }, [pluginId, signature]);
   let imageIndex = 0;
   return <>{rows.map(({ hit: { item: v }, group, index }) => {
     const cover = v.cover ? urls[imageIndex++] : undefined;

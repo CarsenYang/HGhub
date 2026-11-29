@@ -1,7 +1,6 @@
 import { IPlayF } from "../icons";
 import { useEffect, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
-import { readMediaItem, readMediaItemByTitle, rememberMediaItems } from "./mediaMetadataCache";
 import { pluginCommand, releaseMedia } from "./client";
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -99,20 +98,10 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
     return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
   },[pluginId,encoded]);return urls;
 }
-function withCachedCovers(pluginId: string, items: MediaItem[]): MediaItem[] {
-  return items.map(item => {
-    if (item.cover || item.backdrop) return item;
-    const cached = readMediaItem(pluginId, item.id) ?? readMediaItemByTitle(pluginId, item.title, item.year, item.type);
-    return cached?.cover || cached?.backdrop ? { ...item, cover: item.cover ?? cached.cover, backdrop: item.backdrop ?? cached.backdrop } : item;
-  });
-}
-
 export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
-  const rows=withCachedCovers(pluginId,items);
+  const rows=items;
   const assets=rows.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);
   const urls=useAssetUrls(pluginId,assets);let n=0;
-  const metadataSignature=JSON.stringify(rows.map(i=>[i.id,i.title,i.cover,i.backdrop]));
-  useEffect(()=>{ if(rows.length) rememberMediaItems(pluginId,rows); },[pluginId,metadataSignature]);
   return <div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{rows.map((item,index)=>{
     const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
     return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{item.title.slice(0,2)}</span>}{item.badge&&<small>{item.badge}</small>}</div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
@@ -138,6 +127,6 @@ export function RowCard({ v, onOpen, cover }: { v: MediaItem; onOpen: () => void
 
 
 export function MediaRow({pluginId,items,open}:{pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void}) {
-  const rows=withCachedCovers(pluginId,items),urls=useAssetUrls(pluginId,rows.flatMap(i=>i.cover?[i.cover]:[]));let index=0;
+  const rows=items,urls=useAssetUrls(pluginId,rows.flatMap(i=>i.cover?[i.cover]:[]));let index=0;
   return <>{rows.map(item=><RowCard key={item.id} v={item} cover={item.cover?urls[index++]:undefined} onOpen={()=>open(item)}/>)}</>;
 }

@@ -5,7 +5,6 @@ import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, r
 import { usePluginRequests } from "./usePluginRequests";
 import { fetchAssetUrls, useAssetUrls } from "./MediaCards";
 import type { MediaDetail, MediaItem, ImageRef, UserProfile } from "./protocol";
-import { readMediaItem, readMediaItemByTitle } from "./mediaMetadataCache";
 import CloudLibrary from "./CloudLibrary";
 import { ICpu, IChevR, ISettings, IStar, IHist, IUser, IDownload } from "../icons";
 import DownloadPlayer from "./DownloadPlayer";
@@ -23,8 +22,7 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
     setCovers({});
     const groups = new Map<string, { assets: NonNullable<LibraryEntry["item"]["cover"]>[]; keys: string[] }>();
     for (const entry of entries) {
-      const cached = readMediaItem(entry.pluginId, entry.mediaId) ?? readMediaItemByTitle(entry.pluginId, entry.item.title, entry.item.year, entry.item.type);
-      const asset = entry.item.cover || entry.item.backdrop || cached?.cover || cached?.backdrop;
+      const asset = entry.item.cover || entry.item.backdrop;
       if (!asset) continue;
       const group = groups.get(entry.pluginId) || { assets: [], keys: [] };
       group.assets.push(asset);
@@ -72,8 +70,7 @@ function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: st
 function useDownloadCovers(groups: DownloadGroup[]): Record<string, string> {
   const [covers, setCovers] = useState<Record<string, string>>({});
   const requests = useMemo(() => groups.map(group => {
-    const cached = readMediaItem(group.pluginId, group.mediaId);
-    const asset = httpAsset(group.cover || cached?.cover || cached?.backdrop);
+    const asset = httpAsset(group.cover);
     return asset ? { key: group.key, pluginId: group.pluginId, asset } : null;
   }).filter((value): value is { key: string; pluginId: string; asset: ImageRef } => !!value), [JSON.stringify(groups.map(group => [group.key, group.poster, group.cover]))]);
   useEffect(() => {
@@ -156,12 +153,6 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
         if (backfilled.current.has(key)) continue;
         backfilled.current.add(key);
         try {
-          const cached = readMediaItem(entry.pluginId, entry.mediaId);
-          if (cached && (cached.cover || cached.backdrop)) {
-            await pluginCommand("library.put", { pluginId: entry.pluginId, item: { ...entry.item, ...cached } });
-            changed = true;
-            continue;
-          }
           const detail = await request<MediaDetail>("call", { id: entry.pluginId, method: "media.getDetail", args: { id: entry.mediaId } });
           if (!live) return;
           if (detail.cover || detail.backdrop) {
@@ -220,16 +211,14 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
   const selectedDone = selectedDownloads.filter(item => item.status === "done");
   const selectedCover = selectedDownloadGroup ? downloadCovers[selectedDownloadGroup.key] || selectedDownloadGroup.poster : undefined;
   const selectedEntry = selectedDownloadGroup ? host.library.find(entry => entry.pluginId === selectedDownloadGroup.pluginId && entry.mediaId === selectedDownloadGroup.mediaId) : undefined;
-  const selectedCached = selectedDownloadGroup ? readMediaItem(selectedDownloadGroup.pluginId, selectedDownloadGroup.mediaId) : null;
   const selectedPlugin = selectedDownloadGroup ? host.plugins.find(plugin => plugin.meta.id === selectedDownloadGroup.pluginId) : undefined;
   const selectedLive = selectedPlugin && selectedDownloadGroup ? peekMetadata<MediaDetail>(selectedPlugin, "media.getDetail", { id: selectedDownloadGroup.mediaId }) : undefined;
   const selectedSummary = selectedDownloadGroup ? `${selectedDone.length} / ${selectedDownloadGroup.items.length} 集已下载 · ${formatBytes(selectedDownloadGroup.items.reduce((sum, item) => sum + item.bytes, 0))}` : "";
   const selectedItem: MediaItem | null = selectedDownloadGroup ? {
-    ...(selectedCached || {}),
     ...(selectedEntry?.item || {}),
     ...(selectedLive || {}),
     id: selectedDownloadGroup.mediaId, title: selectedDownloadGroup.title, episodeCount: selectedDownloadGroup.items.length,
-    description: selectedEntry?.item.description || selectedCached?.description || selectedLive?.description || selectedSummary,
+    description: selectedEntry?.item.description || selectedLive?.description || selectedSummary,
   } : null;
   /* library.put 会整体替换条目，收藏时保留缓存里的海报，且只写 http(s) 封面。 */
   const selectedFavoriteItem: MediaItem | null = selectedItem ? { ...selectedItem, cover: httpAsset(selectedItem.cover), backdrop: httpAsset(selectedItem.backdrop) } : null;

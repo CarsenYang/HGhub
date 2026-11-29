@@ -9,7 +9,6 @@ import PluginPlayer from "./PluginPlayer";
 import type { FeedPresentation } from "../components/Feed";
 import { useAssetUrls } from "./MediaCards";
 import type { Episode, MediaDetail, MediaItem, Page } from "./protocol";
-import { readMediaItem, readMediaItemByTitle } from "./mediaMetadataCache";
 import { Notice } from "./BrowsePages";
 import CommentsPanel from "./CommentsPanel";
 import MediaInteractions from "./MediaInteractions";
@@ -124,14 +123,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     const duration = c.ep.durationSec ?? (durationRef.current > 0 ? durationRef.current : undefined);
     const completed = ended || (duration !== undefined && seconds >= duration - 2);
     /* 详情接口不一定回传封面：保留列表项或已有片库条目里的封面，否则历史记录没有海报 */
-    const cached = readMediaItem(plugin.meta.id, mediaId);
     const item = {
       ...(entry?.item || {}),
       ...(entryItem || {}),
-      ...(cached || {}),
       ...d,
-      cover: d.cover || entryItem?.cover || cached?.cover || entry?.item.cover,
-      backdrop: d.backdrop || entryItem?.backdrop || cached?.backdrop || entry?.item.backdrop,
+      cover: d.cover || entryItem?.cover || entry?.item.cover,
+      backdrop: d.backdrop || entryItem?.backdrop || entry?.item.backdrop,
     };
     await pluginCommand("library.put", { pluginId: plugin.meta.id, item });
     await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: duration, completed });
@@ -337,8 +334,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     else { setEpisode(null); if (old) setError("无法唯一对齐季集编号，请重新选集。"); }
   };
   const resume = entry?.lastProgress;
-  const cachedCover = readMediaItem(plugin.meta.id, mediaId) ?? readMediaItemByTitle(plugin.meta.id, detail?.title || entryItem?.title || "", detail?.year ?? entryItem?.year, detail?.type ?? entryItem?.type);
-  const cover = detail?.cover || entryItem?.cover || cachedCover?.cover || cachedCover?.backdrop;
+  const cover = detail?.cover || entryItem?.cover;
   const poster = useAssetUrls(plugin.meta.id, cover ? [cover] : [])[0];
   const previousEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? 0)-1];
   const nextEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? -1)+1];

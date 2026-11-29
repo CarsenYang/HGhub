@@ -5,7 +5,6 @@ import { pluginCommand, pluginError } from "./client";
 import { useStore } from "../store";
 import { useHost, type LocalProgress } from "./HostContext";
 import type { DownloadRecord } from "./downloads";
-import { readMediaItem } from "./mediaMetadataCache";
 import type { ImageRef } from "./protocol";
 
 const httpCover = (value: ImageRef | undefined): ImageRef | undefined => {
@@ -64,11 +63,10 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
     const storeKey = `${record.pluginId}:${record.mediaId}`;
     if (storedItem.current !== storeKey) {
       const entry = host.library.find(value => value.pluginId === record.pluginId && value.mediaId === record.mediaId);
-      const cached = readMediaItem(record.pluginId, record.mediaId);
-      const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(cached?.cover) || httpCover(cached?.backdrop) || httpCover(record.cover);
+      const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(record.cover);
       /* 片库封面必须是 http(s) 资源；下载海报是 data URL，不能写进片库，否则 library.put 会整体失败。
          合并已有条目，避免把简介、评分、分类等元数据覆盖掉。 */
-      const base = entry?.item || cached;
+      const base = entry?.item;
       const item = { ...(base || {}), id: record.mediaId, title: base?.title || record.mediaTitle || record.title, type: base?.type || "series", ...(cover ? { cover } : {}) };
       await pluginCommand("library.put", { pluginId: record.pluginId, item });
       storedItem.current = storeKey;
