@@ -11,22 +11,26 @@ const PAGE_DISK_TTL = 7 * 24 * 60 * 60_000;
 const PAGE_DISK_LIMIT = 300;
 const pageCache = new Map<string, { page: Page<unknown>; at: number }>();
 type DiskPage = { page: Page<unknown>; at: number };
+/* localStorage 里的页缓存只解析一次；分类页一次挂载多个预览时不再重复解析整份 JSON。 */
+let diskCache: Record<string, DiskPage> | null = null;
+function diskPages(): Record<string, DiskPage> {
+  if (diskCache) return diskCache;
+  try { diskCache = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, DiskPage>; }
+  catch { diskCache = {}; }
+  return diskCache;
+}
 function readDiskPage(key: string): DiskPage | null {
-  try {
-    const entries = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, DiskPage>;
-    const entry = entries[key];
-    if (!entry || typeof entry.at !== "number" || Date.now() - entry.at > PAGE_DISK_TTL) return null;
-    if (!entry.page || !Array.isArray(entry.page.items)) return null;
-    return entry;
-  } catch { return null; }
+  const entry = diskPages()[key];
+  if (!entry || typeof entry.at !== "number" || Date.now() - entry.at > PAGE_DISK_TTL) return null;
+  if (!entry.page || !Array.isArray(entry.page.items)) return null;
+  return entry;
 }
 function writeDiskPage(key: string, page: Page<unknown>) {
-  try {
-    const entries = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, DiskPage>;
-    entries[key] = { page, at: Date.now() };
-    const kept = Object.entries(entries).sort((a, b) => b[1].at - a[1].at).slice(0, PAGE_DISK_LIMIT);
-    localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(Object.fromEntries(kept)));
-  } catch { /* best-effort cache */ }
+  const entries = diskPages();
+  entries[key] = { page, at: Date.now() };
+  const kept = Object.entries(entries).sort((a, b) => b[1].at - a[1].at).slice(0, PAGE_DISK_LIMIT);
+  diskCache = Object.fromEntries(kept);
+  try { localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(diskCache)); } catch { /* best-effort cache */ }
 }
 function rememberPage<T>(key: string, page: Page<T>) {
   pageCache.delete(key);
@@ -114,25 +118,22 @@ function pageKeyPlugin(key: string): string | null {
 export function pageCacheStats(pluginId?: string) {
   let count = 0;
   for (const key of pageCache.keys()) if (!pluginId || pageKeyPlugin(key) === pluginId) count++;
-  try {
-    const disk = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, unknown>;
-    for (const key of Object.keys(disk)) if ((!pluginId || pageKeyPlugin(key) === pluginId) && !pageCache.has(key)) count++;
-  } catch { /* ignore */ }
+  const disk = diskPages();
+  for (const key of Object.keys(disk)) if ((!pluginId || pageKeyPlugin(key) === pluginId) && !pageCache.has(key)) count++;
   return { count };
 }
 export function clearPageCache(pluginId?: string) {
   for (const key of [...pageCache.keys()]) if (!pluginId || pageKeyPlugin(key) === pluginId) pageCache.delete(key);
-  try {
-    const disk = JSON.parse(localStorage.getItem(PAGE_DISK_KEY) || "{}") as Record<string, unknown>;
-    for (const key of Object.keys(disk)) if (!pluginId || pageKeyPlugin(key) === pluginId) delete disk[key];
-    localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(disk));
-  } catch { /* best-effort */ }
+  const disk = diskPages();
+  for (const key of Object.keys(disk)) if (!pluginId || pageKeyPlugin(key) === pluginId) delete disk[key];
+  try { localStorage.setItem(PAGE_DISK_KEY, JSON.stringify(disk)); } catch { /* best-effort */ }
 }
 
 
 if (typeof window !== "undefined") {
   window.addEventListener("hpp.changed", () => {
     pageCache.clear();
+    diskCache = null;
     try { localStorage.removeItem(PAGE_DISK_KEY); } catch { /* best-effort */ }
   });
 }
