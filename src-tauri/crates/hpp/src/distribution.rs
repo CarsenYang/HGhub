@@ -40,6 +40,8 @@ pub struct ImportItem {
     pub source: String,
     pub installed_version: Option<String>,
     pub error: Option<PluginError>,
+    #[serde(default)]
+    pub mature: bool,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +58,8 @@ pub struct SubscriptionPreview {
     pub location: String,
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub mature: bool,
 }
 #[derive(Serialize)]
 pub struct ImportOutcome {
@@ -324,11 +328,15 @@ impl PluginManager {
         &self,
         location: &str,
         document: Document,
-    ) -> Result<(String, String, Vec<Candidate>)> {
+    ) -> Result<(String, String, Vec<Candidate>, bool)> {
         let installed = self.plugins.read().await.clone();
         if let Some(list) = manifest(&document.text)? {
             let mut items = vec![];
-            for entry in list["plugins"].as_array().unwrap() {
+            let entries = list["plugins"].as_array().unwrap();
+            let mature = entries
+                .iter()
+                .any(|entry| entry["mature"].as_bool().unwrap_or(false));
+            for entry in entries {
                 let id = entry["id"].as_str().unwrap_or("").to_string();
                 let name = entry["name"].as_str().unwrap_or("").to_string();
                 let version = entry["version"].as_str().unwrap_or("").to_string();
@@ -362,6 +370,7 @@ impl PluginManager {
                         source: source.clone(),
                         error,
                         installed_version,
+                        mature: entry["mature"].as_bool().unwrap_or(false),
                     },
                     origin: PluginOrigin {
                         kind: "manifest".into(),
@@ -378,6 +387,7 @@ impl PluginManager {
                 list["name"].as_str().unwrap_or("插件列表").into(),
                 list["description"].as_str().unwrap_or("").into(),
                 items,
+                mature,
             ))
         } else {
             let meta = Self::inspect_document(&document.text).await?;
@@ -396,6 +406,7 @@ impl PluginManager {
                     source: location.into(),
                     installed_version,
                     error: None,
+                    mature: meta.mature,
                 },
                 origin: PluginOrigin {
                     kind: if remote(location) { "url" } else { "file" }.into(),
@@ -407,7 +418,7 @@ impl PluginManager {
                 expected: Some((meta.id, meta.version)),
                 revision: None,
             };
-            Ok((meta.name, meta.description, vec![item]))
+            Ok((meta.name, meta.description, vec![item], false))
         }
     }
     pub async fn preview_import(
@@ -433,17 +444,19 @@ impl PluginManager {
                     document.final_location.clone()
                 };
                 let subscribe = remote(&location) && manifest(&document.text)?.is_some();
-                let (name, description, items) = self.candidates(&location, document).await?;
-                Ok((name, description, items, subscribe))
+                let (name, description, items, mature) =
+                    self.candidates(&location, document).await?;
+                Ok((name, description, items, subscribe, mature))
             }
             .await;
             match result {
-                Ok((n, d, mut candidates, subscribe)) => {
+                Ok((n, d, mut candidates, subscribe, mature)) => {
                     if subscribe {
                         subscriptions.push(SubscriptionPreview {
                             location: location.clone(),
                             name: n.clone(),
                             description: d.clone(),
+                            mature,
                         });
                     }
                     if single {
@@ -475,6 +488,7 @@ impl PluginManager {
                         source: location.clone(),
                         installed_version: None,
                         error: Some(e),
+                        mature: false,
                     },
                     origin: PluginOrigin {
                         kind: "file".into(),
@@ -664,7 +678,7 @@ impl PluginManager {
             if manifest(&document.text)?.is_none() {
                 return Err(PluginError::invalid("来源列表已不再是 JSON 插件列表"));
             }
-            let (_, _, candidates) = self.candidates(location, document).await?;
+            let (_, _, candidates, _) = self.candidates(location, document).await?;
             let mut matching = candidates.into_iter().filter(|c| c.info.id == id);
             let candidate = matching
                 .next()
@@ -711,6 +725,7 @@ impl PluginManager {
                 source: next_origin.location.clone(),
                 installed_version: Some(entry.meta.version),
                 error: None,
+                mature: meta.mature,
             },
             origin: if entry.meta.update_url.is_some() {
                 entry.origin.unwrap_or(next_origin)

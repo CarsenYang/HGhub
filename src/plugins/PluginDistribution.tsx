@@ -7,7 +7,7 @@ import { useHost } from "./HostContext";
 
 interface ImportItem {
   key: string; id: string; name: string; description: string; version: string; source: string;
-  installedVersion?: string; error?: PluginFailure;
+  installedVersion?: string; error?: PluginFailure; mature?: boolean;
 }
 interface Preview { token: string; name: string; description: string; items: ImportItem[]; updatesOnly: boolean; subscriptions: { location: string; name: string; description: string; mature: boolean }[] }
 interface Outcome { key: string; id: string; plugin?: InstalledPlugin; error?: PluginFailure }
@@ -27,11 +27,11 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [downgrade, setDowngrade] = useState(false), [installOnly, setInstallOnly] = useState(false);
   const [report, setReport] = useState<Outcome[]>([]), [updates, setUpdates] = useState<UpdateStatus[]>([]);
-  const token = useRef<string | null>(null);
+  const token = useRef<string | null>(null), syncedMature = useRef(false);
   useEffect(() => () => { if (token.current) void pluginCommand("distribution.discard", { token: token.current }).catch(() => {}); }, []);
   const replacePreview = (next: Preview | null, changedOnly = false) => {
     if (token.current && token.current !== next?.token) void pluginCommand("distribution.discard", { token: token.current }).catch(() => {});
-    token.current = next?.token || null; setPreview(next); setSelected(next?.items.filter(i => !i.error && (!changedOnly || newer(i.version, i.installedVersion))).map(i => i.key) || []);
+    token.current = next?.token || null; setPreview(next); setSelected(next?.items.filter(i => !i.error && (host.prefs.mature || !i.mature) && (!changedOnly || newer(i.version, i.installedVersion))).map(i => i.key) || []);
   };
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setError("");
@@ -52,6 +52,25 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
   const fromMaturePlugin = (location: string) => host.plugins.some(p => p.origin?.manifest === location && p.meta.mature);
   const subscriptions = host.updates.subscriptions.filter(s => host.prefs.mature || (!s.mature && !fromMaturePlugin(s.location)));
   const visibleUpdates = host.updates.items.filter(item => host.prefs.mature || !host.plugins.find(p => p.meta.id === item.id)?.meta.mature);
+  const visibleItems = preview ? preview.items.filter(item => host.prefs.mature || !item.mature) : [];
+  /* 旧订阅记录可能没有 mature 字段，进入插件中心时静默重读一次清单，避免一直显示成人订阅。 */
+  useEffect(() => {
+    if (syncedMature.current || host.prefs.mature) return;
+    const stale = host.updates.subscriptions.filter(s => !s.mature);
+    if (!stale.length) return;
+    syncedMature.current = true;
+    void (async () => {
+      let changed = false;
+      for (const subscription of stale) {
+        try {
+          const next = await request<Preview>("subscriptions.refresh", { id: subscription.id });
+          if (next.token) await pluginCommand("distribution.discard", { token: next.token }).catch(() => {});
+          changed = true;
+        } catch { /* 清单暂时读不到时保留原标记，用户仍可手动刷新 */ }
+      }
+      if (changed) await host.refreshUpdates();
+    })();
+  }, [host, request]);
   return <>
     <section className="hpp-subscriptions" aria-label="插件订阅"><div className="hpp-section-title"><h2>插件订阅</h2><span>{subscriptions.length} 个列表</span></div>
       {subscriptions.length ? subscriptions.map(subscription => <div className="hpp-subscription" key={subscription.id}><div><strong>{subscription.name}</strong><small>{subscription.location}</small>{subscription.description && <p>{subscription.description}</p>}</div>
@@ -86,10 +105,10 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
       {busy && <button onClick={() => request.cancelAll()}>取消当前操作</button>}
     </section>
     {error && <div className="hpp-error" role="alert">{error}</div>}
-    {preview && <section className="hpp-distribution-preview" aria-label="插件导入预览"><div className="hpp-section-title"><h2>{preview.name}</h2><span>{preview.items.length} 个条目</span></div><p className="hpp-muted">{preview.description}</p>
+    {preview && <section className="hpp-distribution-preview" aria-label="插件导入预览"><div className="hpp-section-title"><h2>{preview.name}</h2><span>{visibleItems.length} 个条目</span></div><p className="hpp-muted">{preview.description}</p>{!visibleItems.length && preview.items.length > 0 && <p className="hpp-muted">该列表包含成人内容，开启成人内容后显示。</p>}
       {preview.subscriptions?.filter(s => host.prefs.mature || (!s.mature && !fromMaturePlugin(s.location))).map(subscription => <button key={subscription.location} disabled={busy || host.updates.subscriptions.some(s => s.location === subscription.location)} onClick={() => void run(async () => { await request("subscriptions.save", { token: preview.token, location: subscription.location }); await host.refreshUpdates(); })}>{host.updates.subscriptions.some(s => s.location === subscription.location) ? "已保存订阅" : `保存订阅 · ${subscription.name}`}</button>)}
-      <label className="hpp-check"><input type="checkbox" disabled={busy} checked={preview.items.some(i => !i.error) && preview.items.filter(i => !i.error).every(i => selected.includes(i.key))} onChange={e => setSelected(e.target.checked ? preview.items.filter(i => !i.error).map(i => i.key) : [])} />全选可安装条目</label>
-      <div className="hpp-distribution-items">{preview.items.map(item => <label key={item.key} className="hpp-distribution-item">
+      <label className="hpp-check"><input type="checkbox" disabled={busy} checked={visibleItems.some(i => !i.error) && visibleItems.filter(i => !i.error).every(i => selected.includes(i.key))} onChange={e => setSelected(e.target.checked ? visibleItems.filter(i => !i.error).map(i => i.key) : [])} />全选可安装条目</label>
+      <div className="hpp-distribution-items">{visibleItems.map(item => <label key={item.key} className="hpp-distribution-item">
         <input type="checkbox" aria-label={`选择 ${item.name}`} checked={selected.includes(item.key)} disabled={busy || !!item.error} onChange={e => setSelected(old => e.target.checked ? [...old, item.key] : old.filter(k => k !== item.key))} />
         <span><strong>{item.name}</strong><small>{item.id} {item.version && `· v${item.version}`}{item.installedVersion && ` · 已安装 v${item.installedVersion}`}</small>{item.description && <small>{item.description}</small>}<small>{item.source}</small>{item.error && <small className="hpp-danger">{item.error.message}</small>}</span>
       </label>)}</div>
