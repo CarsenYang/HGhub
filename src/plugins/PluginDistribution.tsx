@@ -9,7 +9,7 @@ interface ImportItem {
   key: string; id: string; name: string; description: string; version: string; source: string;
   installedVersion?: string; error?: PluginFailure;
 }
-interface Preview { token: string; name: string; description: string; items: ImportItem[]; updatesOnly: boolean; subscriptions: { location: string; name: string; description: string }[] }
+interface Preview { token: string; name: string; description: string; items: ImportItem[]; updatesOnly: boolean; subscriptions: { location: string; name: string; description: string; mature: boolean }[] }
 interface Outcome { key: string; id: string; plugin?: InstalledPlugin; error?: PluginFailure }
 interface UpdateStatus { id: string; status: "current" | "available" | "failed" | "noSource"; error?: PluginFailure }
 const newer = (next: string, current?: string) => {
@@ -48,13 +48,17 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
     const result = await request<{ items: Outcome[] }>("distribution.apply", { token: preview.token, selected, allowDowngrade: downgrade, installOnly });
     token.current = null; setPreview(null); setReport(result.items); setUpdates([]); await reload();
   });
+  // 订阅清单没标 mature、但该来源下已安装的插件是成人内容时，也要随「显示成人内容」一起隐藏。
+  const fromMaturePlugin = (location: string) => host.plugins.some(p => p.origin?.manifest === location && p.meta.mature);
+  const subscriptions = host.updates.subscriptions.filter(s => host.prefs.mature || (!s.mature && !fromMaturePlugin(s.location)));
+  const visibleUpdates = host.updates.items.filter(item => host.prefs.mature || !host.plugins.find(p => p.meta.id === item.id)?.meta.mature);
   return <>
-    <section className="hpp-subscriptions" aria-label="插件订阅"><div className="hpp-section-title"><h2>插件订阅</h2><span>{host.updates.subscriptions.length} 个列表</span></div>
-      {host.updates.subscriptions.length ? host.updates.subscriptions.map(subscription => <div className="hpp-subscription" key={subscription.id}><div><strong>{subscription.name}</strong><small>{subscription.location}</small>{subscription.description && <p>{subscription.description}</p>}</div>
-        <button className="hpp-sub-refresh" disabled={busy} onClick={() => void run(async () => { setUpdates([]); setReport([]); replacePreview(await request<Preview>("subscriptions.refresh", { id: subscription.id }), true); })}>刷新订阅 · {subscription.name}</button>
+    <section className="hpp-subscriptions" aria-label="插件订阅"><div className="hpp-section-title"><h2>插件订阅</h2><span>{subscriptions.length} 个列表</span></div>
+      {subscriptions.length ? subscriptions.map(subscription => <div className="hpp-subscription" key={subscription.id}><div><strong>{subscription.name}</strong><small>{subscription.location}</small>{subscription.description && <p>{subscription.description}</p>}</div>
+        <button className="hpp-sub-refresh" disabled={busy} onClick={() => void run(async () => { setUpdates([]); setReport([]); replacePreview(await request<Preview>("subscriptions.refresh", { id: subscription.id }), true); await host.refreshUpdates(); })}>刷新订阅 · {subscription.name}</button>
         <button className="hpp-sub-remove" disabled={busy} onClick={() => { if (window.confirm(`取消订阅「${subscription.name}」？`)) void run(async () => { await request("subscriptions.remove", { id: subscription.id }); await host.refreshUpdates(); }); }}>取消订阅 · {subscription.name}</button></div>) : <p className="hpp-muted">读取远程插件列表后，可将其保存为订阅。刷新后勾选新增插件或更新。</p>}
     </section>
-    {host.updates.items.length>0&&<section className="hpp-update-queue" aria-label="插件更新队列"><h2>插件更新</h2>{host.updates.items.map(item => <div className="hpp-subscription" key={item.id}><div><strong>{item.name} · v{item.version}</strong><small>{item.error?.message || ({available:"有新版本",deferred:"等待播放结束后安装",installed:"已更新",current:"已是此版本或更高版本",failed:"更新失败，可重新检查或恢复上一版本"})[item.status]}</small></div>
+    {visibleUpdates.length>0&&<section className="hpp-update-queue" aria-label="插件更新队列"><h2>插件更新</h2>{visibleUpdates.map(item => <div className="hpp-subscription" key={item.id}><div><strong>{item.name} · v{item.version}</strong><small>{item.error?.message || ({available:"有新版本",deferred:"等待播放结束后安装",installed:"已更新",current:"已是此版本或更高版本",failed:"更新失败，可重新检查或恢复上一版本"})[item.status]}</small></div>
       {["available","deferred"].includes(item.status)&&<button disabled={busy} onClick={() => void run(async () => { await request("updates.install", { ids: [item.id] }); await host.refreshUpdates(); await reload(); })}>安装更新 · {item.name}</button>}
       <button disabled={busy} onClick={() => void run(async () => { await request("updates.dismiss", { id: item.id }); await host.refreshUpdates(); })}>忽略更新 · {item.name}</button>
     </div>)}</section>}
@@ -83,7 +87,7 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
     </section>
     {error && <div className="hpp-error" role="alert">{error}</div>}
     {preview && <section className="hpp-distribution-preview" aria-label="插件导入预览"><div className="hpp-section-title"><h2>{preview.name}</h2><span>{preview.items.length} 个条目</span></div><p className="hpp-muted">{preview.description}</p>
-      {preview.subscriptions?.map(subscription => <button key={subscription.location} disabled={busy || host.updates.subscriptions.some(s => s.location === subscription.location)} onClick={() => void run(async () => { await request("subscriptions.save", { token: preview.token, location: subscription.location }); await host.refreshUpdates(); })}>{host.updates.subscriptions.some(s => s.location === subscription.location) ? "已保存订阅" : `保存订阅 · ${subscription.name}`}</button>)}
+      {preview.subscriptions?.filter(s => host.prefs.mature || (!s.mature && !fromMaturePlugin(s.location))).map(subscription => <button key={subscription.location} disabled={busy || host.updates.subscriptions.some(s => s.location === subscription.location)} onClick={() => void run(async () => { await request("subscriptions.save", { token: preview.token, location: subscription.location }); await host.refreshUpdates(); })}>{host.updates.subscriptions.some(s => s.location === subscription.location) ? "已保存订阅" : `保存订阅 · ${subscription.name}`}</button>)}
       <label className="hpp-check"><input type="checkbox" disabled={busy} checked={preview.items.some(i => !i.error) && preview.items.filter(i => !i.error).every(i => selected.includes(i.key))} onChange={e => setSelected(e.target.checked ? preview.items.filter(i => !i.error).map(i => i.key) : [])} />全选可安装条目</label>
       <div className="hpp-distribution-items">{preview.items.map(item => <label key={item.key} className="hpp-distribution-item">
         <input type="checkbox" aria-label={`选择 ${item.name}`} checked={selected.includes(item.key)} disabled={busy || !!item.error} onChange={e => setSelected(old => e.target.checked ? [...old, item.key] : old.filter(k => k !== item.key))} />
@@ -94,7 +98,7 @@ export default function PluginDistribution({ plugins, reload }: { plugins: Insta
     {!!report.length && <section className="hpp-distribution-results" aria-label="插件导入结果"><h3>导入结果</h3>{report.map(item => <p key={item.key} className={item.error || item.plugin?.error ? "hpp-danger" : "hpp-muted"}>
       {item.plugin?.meta.name || item.id || "文件"} · {item.error ? item.error.message : item.plugin?.error ? `已安装，初始化失败：${item.plugin.error.message}` : item.plugin?.enabled ? "已安装并启用" : "已安装，未启用"}
     </p>)}</section>}
-    {!!updates.length && <section className="hpp-distribution-results" aria-label="插件更新检查结果"><h3>更新检查</h3>{updates.map((item, i) => <p className={item.status === "failed" ? "hpp-danger" : "hpp-muted"} key={item.id + i}>
+    {!!updates.length && <section className="hpp-distribution-results" aria-label="插件更新检查结果"><h3>更新检查</h3>{updates.filter(item => host.prefs.mature || !host.plugins.find(p => p.meta.id === item.id)?.meta.mature).map((item, i) => <p className={item.status === "failed" ? "hpp-danger" : "hpp-muted"} key={item.id + i}>
       {plugins.find(p => p.meta.id === item.id)?.meta.name || item.id} · {item.error?.message || (item.status === "available" ? "有新版本，可在上方选择安装" : item.status === "noSource" ? "没有更新地址" : "已是最新版本")}
     </p>)}</section>}
   </>;
