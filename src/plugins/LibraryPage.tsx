@@ -55,7 +55,7 @@ const httpAsset = (value: ImageRef | undefined): ImageRef | undefined => {
 };
 
 function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: string; open: () => void }) {
-  /* 优先用插件封面的高清代理图（与插件页同源），离线取不到时再退回下载时保存的 data URL。 */
+  /* 优先用插件封面的高清代理图（与插件页同源）；旧记录没有可用引用时退回下载时保存的 data URL。 */
   const image = cover || group.poster;
   /* 与插件页的片库卡片同源：同样的海报尺寸、圆角和字号，按钮不带背景或内边距。 */
   return <article className="hpp-local-entry">
@@ -67,22 +67,43 @@ function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: st
 }
 
 /** 下载海报墙按片源批量取封面：逐张建会话会在下载很多时触发媒体会话数超限。 */
-function useDownloadCovers(groups: DownloadGroup[]): Record<string, string> {
+function useDownloadCovers(groups: DownloadGroup[], request: ReturnType<typeof usePluginRequests>): Record<string, string> {
   const [covers, setCovers] = useState<Record<string, string>>({});
+  const [recovered, setRecovered] = useState<Record<string, ImageRef>>({});
+  const signature = JSON.stringify(groups.map(group => [group.key, group.pluginId, group.mediaId, group.cover, group.poster]));
+  /* 旧下载记录只存了封面 URL（没有解密参数），代理拿到的是密文；没有海报可退回时向插件补一次详情。 */
+  useEffect(() => {
+    const legacy = groups.filter(group => typeof group.cover === "string" && !group.poster).slice(0, 6);
+    if (!legacy.length) return;
+    let live = true;
+    void (async () => {
+      const next: Record<string, ImageRef> = {};
+      await Promise.all(legacy.map(async group => {
+        try {
+          const detail = await request<MediaDetail>("call", { id: group.pluginId, method: "media.getDetail", args: { id: group.mediaId } });
+          const asset = httpAsset(detail?.cover);
+          if (asset) next[group.key] = asset;
+        } catch { /* 来源不可用时保留占位图 */ }
+      }));
+      if (live && Object.keys(next).length) setRecovered(old => ({ ...old, ...next }));
+    })();
+    return () => { live = false; };
+  }, [signature, request]);
   const requests = useMemo(() => groups.map(group => {
-    const asset = httpAsset(group.cover);
+    /* 旧记录里的字符串封面不带变换参数，交给下面的恢复流程或海报兜底。 */
+    const asset = httpAsset(typeof group.cover === "string" ? undefined : group.cover) || httpAsset(recovered[group.key]);
     return asset ? { key: group.key, pluginId: group.pluginId, asset } : null;
-  }).filter((value): value is { key: string; pluginId: string; asset: ImageRef } => !!value), [JSON.stringify(groups.map(group => [group.key, group.poster, group.cover]))]);
+  }).filter((value): value is { key: string; pluginId: string; asset: ImageRef } => !!value), [signature, recovered]);
   useEffect(() => {
     let live = true;
     const sessions: string[] = [];
     setCovers({});
     const byPlugin = new Map<string, { keys: string[]; assets: ImageRef[] }>();
-    for (const request of requests) {
-      const bucket = byPlugin.get(request.pluginId) || { keys: [], assets: [] };
-      bucket.keys.push(request.key);
-      bucket.assets.push(request.asset);
-      byPlugin.set(request.pluginId, bucket);
+    for (const item of requests) {
+      const bucket = byPlugin.get(item.pluginId) || { keys: [], assets: [] };
+      bucket.keys.push(item.key);
+      bucket.assets.push(item.asset);
+      byPlugin.set(item.pluginId, bucket);
     }
     void (async () => {
       const next: Record<string, string> = {};
@@ -204,7 +225,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
   const resumeDownload = async (record: DownloadRecord) => { try { await pluginCommand("downloads.resume", { id: record.id }); } catch (e) { setError(pluginError(e)); } };
   const visibleDownloads = downloads.filter(record => host.isLibraryEntryVisible(record.pluginId));
   const downloadGroups = groupDownloads(visibleDownloads);
-  const downloadCovers = useDownloadCovers(downloadGroups);
+  const downloadCovers = useDownloadCovers(downloadGroups, request);
   const offline = useOfflinePlayback();
   const selectedDownloadGroup = selectedDownloadKey ? downloadGroups.find(group => group.key === selectedDownloadKey) || null : null;
   const selectedDownloads = selectedDownloadGroup?.items || [];

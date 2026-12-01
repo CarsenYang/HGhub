@@ -317,3 +317,31 @@ async fn endpoint_initialization_and_settings_revoke_media() {
     assert_eq!(info.endpoint["id"], "b");
     task.abort();
 }
+
+#[tokio::test]
+async fn download_keeps_cover_image_ref() {
+    let (base, _, task) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir);
+    m.import_code(SOURCE.to_string(), None, false).await.unwrap();
+    let cover_url = format!("{base}/image");
+    let record = hghub_hpp::ipc::dispatch(
+        &m,
+        "downloads.start".into(),
+        json!({
+            "pluginId": "fixture.source",
+            "mediaId": "one",
+            "episodeId": "ep1",
+            "title": "封面",
+            "cover": {"url": cover_url, "transform": {"type": "aes-cbc", "key": "AAAAAAAAAAAAAAAAAAAAAA==", "iv": "AAAAAAAAAAAAAAAAAAAAAA=="}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(record["cover"]["transform"]["type"], "aes-cbc");
+    let list = hghub_hpp::ipc::dispatch(&m, "downloads.list".into(), json!({}))
+        .await
+        .unwrap();
+    assert_eq!(list[0]["cover"]["url"], json!(cover_url));
+    task.abort();
+}

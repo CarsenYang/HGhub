@@ -15,6 +15,16 @@ fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
     p[key].as_str().filter(|value| !value.is_empty()).ok_or_else(|| PluginError::invalid(format!("缺少 {key}")))
 }
 
+/// Keep the full cover ImageRef so the poster wall can run the same native transform as the
+/// plugin grid. Bare URLs are wrapped into an object; legacy records keep their string value.
+fn cover_ref(value: &Value, allow_insecure_http: bool) -> Option<Value> {
+    let asset = match crate::model::resource(value.clone(), allow_insecure_http).ok()? {
+        Value::String(url) => json!({"url": url}),
+        asset => asset,
+    };
+    serde_json::to_vec(&asset).ok().filter(|bytes| bytes.len() <= 8192).map(|_| asset)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadRecord {
@@ -32,9 +42,11 @@ pub struct DownloadRecord {
     pub episode_index: Option<u64>,
     #[serde(default)]
     pub poster: Option<String>,
-    /// Original cover asset so the poster can be recovered when the data URL is missing.
+    /// Original cover ImageRef (URL plus optional headers/transform) so the poster can be
+    /// recovered with the same native transform the plugin grid uses. Older records store a
+    /// plain URL string; `Value` keeps both readable.
     #[serde(default)]
-    pub cover: Option<String>,
+    pub cover: Option<Value>,
     #[serde(default)]
     pub quality: Option<String>,
     #[serde(default)]
@@ -153,6 +165,7 @@ impl PluginManager {
         let plugin_id = text(&p, "pluginId")?;
         let media_id = text(&p, "mediaId")?;
         let episode_id = text(&p, "episodeId")?;
+        let meta = self.meta(plugin_id).await?;
         let record = DownloadRecord {
             id: uuid::Uuid::new_v4().to_string(),
             plugin_id: plugin_id.to_string(),
@@ -164,7 +177,7 @@ impl PluginManager {
             episode_label: p["episodeLabel"].as_str().unwrap_or("").chars().take(200).collect(),
             episode_index: p["episodeIndex"].as_u64(),
             poster: p["poster"].as_str().filter(|value| value.starts_with("data:image/") && value.len() <= 2 * 1024 * 1024).map(String::from),
-            cover: p["cover"].as_str().filter(|value| (value.starts_with("https://") || value.starts_with("http://")) && value.len() <= 8192).map(String::from),
+            cover: p.get("cover").and_then(|value| cover_ref(value, meta.allow_insecure_http)),
             quality: p["quality"].as_str().map(|value| value.chars().take(80).collect()),
             stream_index: p["streamIndex"].as_u64().unwrap_or(0) as usize,
             server_id: p["serverId"].as_str().filter(|value| !value.is_empty()).map(String::from),

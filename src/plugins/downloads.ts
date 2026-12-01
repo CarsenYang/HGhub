@@ -1,3 +1,5 @@
+import type { ImageRef } from "./protocol";
+
 export interface DownloadRecord {
   id: string;
   pluginId: string;
@@ -9,7 +11,7 @@ export interface DownloadRecord {
   episodeLabel?: string;
   episodeIndex?: number;
   poster?: string;
-  cover?: string;
+  cover?: ImageRef;
   quality?: string;
   autoQuality?: boolean;
   streamIndex?: number;
@@ -33,7 +35,7 @@ export interface DownloadGroup {
   mediaId: string;
   title: string;
   poster?: string;
-  cover?: string;
+  cover?: ImageRef;
   items: DownloadRecord[];
 }
 
