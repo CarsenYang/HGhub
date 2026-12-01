@@ -63,7 +63,7 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
     const storeKey = `${record.pluginId}:${record.mediaId}`;
     if (storedItem.current !== storeKey) {
       const entry = host.library.find(value => value.pluginId === record.pluginId && value.mediaId === record.mediaId);
-      const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(record.cover);
+      const cover = httpCover(entry?.item.cover) || httpCover(entry?.item.backdrop) || httpCover(record.coverRef) || httpCover(record.cover);
       /* 片库封面必须是 http(s) 资源；下载海报是 data URL，不能写进片库，否则 library.put 会整体失败。
          合并已有条目，避免把简介、评分、分类等元数据覆盖掉。 */
       const base = entry?.item;

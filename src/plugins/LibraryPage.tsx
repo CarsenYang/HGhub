@@ -70,10 +70,10 @@ function DownloadCard({ group, cover, open }: { group: DownloadGroup; cover?: st
 function useDownloadCovers(groups: DownloadGroup[], request: ReturnType<typeof usePluginRequests>): Record<string, string> {
   const [covers, setCovers] = useState<Record<string, string>>({});
   const [recovered, setRecovered] = useState<Record<string, ImageRef>>({});
-  const signature = JSON.stringify(groups.map(group => [group.key, group.pluginId, group.mediaId, group.cover, group.poster]));
+  const signature = JSON.stringify(groups.map(group => [group.key, group.pluginId, group.mediaId, group.cover, group.coverRef, group.poster]));
   /* 旧下载记录只存了封面 URL（没有解密参数），代理拿到的是密文；没有海报可退回时向插件补一次详情。 */
   useEffect(() => {
-    const legacy = groups.filter(group => typeof group.cover === "string" && !group.poster).slice(0, 6);
+    const legacy = groups.filter(group => !group.coverRef && !group.poster).slice(0, 6);
     if (!legacy.length) return;
     let live = true;
     void (async () => {
@@ -91,7 +91,7 @@ function useDownloadCovers(groups: DownloadGroup[], request: ReturnType<typeof u
   }, [signature, request]);
   const requests = useMemo(() => groups.map(group => {
     /* 旧记录里的字符串封面不带变换参数，交给下面的恢复流程或海报兜底。 */
-    const asset = httpAsset(typeof group.cover === "string" ? undefined : group.cover) || httpAsset(recovered[group.key]);
+    const asset = httpAsset(group.coverRef) || httpAsset(recovered[group.key]);
     return asset ? { key: group.key, pluginId: group.pluginId, asset } : null;
   }).filter((value): value is { key: string; pluginId: string; asset: ImageRef } => !!value), [signature, recovered]);
   useEffect(() => {
@@ -207,7 +207,7 @@ export default function LibraryPage({ open, manage, settings }: { open: OpenMedi
       await pluginCommand("downloads.start", {
         pluginId: record.pluginId, mediaId: record.mediaId, episodeId: record.episodeId,
         playlistId: record.playlistId, title: record.title, mediaTitle: record.mediaTitle,
-        episodeLabel: record.episodeLabel, episodeIndex: record.episodeIndex, poster: record.poster, cover: record.cover,
+        episodeLabel: record.episodeLabel, episodeIndex: record.episodeIndex, poster: record.poster, cover: record.coverRef || record.cover,
         streamIndex: record.streamIndex, serverId: record.serverId, resolverId: record.resolverId,
         resolverHost: record.resolverHost, resolverStreamIndex: record.resolverStreamIndex,
         resolverServers: record.resolverServers, autoQuality: record.autoQuality, quality: record.quality,

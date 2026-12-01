@@ -338,10 +338,11 @@ async fn download_keeps_cover_image_ref() {
     )
     .await
     .unwrap();
-    assert_eq!(record["cover"]["transform"]["type"], "aes-cbc");
+    assert_eq!(record["cover"], json!(cover_url));
+    assert_eq!(record["coverRef"]["transform"]["type"], "aes-cbc");
     let list = hghub_hpp::ipc::dispatch(&m, "downloads.list".into(), json!({}))
         .await
         .unwrap();
-    assert_eq!(list[0]["cover"]["url"], json!(cover_url));
+    assert_eq!(list[0]["coverRef"]["url"], json!(cover_url));
     task.abort();
 }

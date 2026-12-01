@@ -11,7 +11,9 @@ export interface DownloadRecord {
   episodeLabel?: string;
   episodeIndex?: number;
   poster?: string;
-  cover?: ImageRef;
+  cover?: string;
+  /** 下载海报墙使用的完整封面引用；旧记录只有 cover，没有这一项。 */
+  coverRef?: ImageRef;
   quality?: string;
   autoQuality?: boolean;
   streamIndex?: number;
@@ -35,7 +37,8 @@ export interface DownloadGroup {
   mediaId: string;
   title: string;
   poster?: string;
-  cover?: ImageRef;
+  cover?: string;
+  coverRef?: ImageRef;
   items: DownloadRecord[];
 }
 
@@ -44,10 +47,11 @@ export function groupDownloads(records: DownloadRecord[]): DownloadGroup[] {
   const groups = new Map<string, DownloadGroup>();
   for (const record of records) {
     const key = `${record.pluginId}:${record.mediaId}`;
-    const group = groups.get(key) || { key, pluginId: record.pluginId, mediaId: record.mediaId, title: record.mediaTitle || record.title, poster: record.poster, cover: record.cover, items: [] };
+    const group = groups.get(key) || { key, pluginId: record.pluginId, mediaId: record.mediaId, title: record.mediaTitle || record.title, poster: record.poster, cover: record.cover, coverRef: record.coverRef, items: [] };
     group.items.push(record);
     if (!group.poster && record.poster) group.poster = record.poster;
     if (!group.cover && record.cover) group.cover = record.cover;
+    if (!group.coverRef && record.coverRef) group.coverRef = record.coverRef;
     if (!group.title && record.mediaTitle) group.title = record.mediaTitle;
     groups.set(key, group);
   }
