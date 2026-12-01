@@ -79,9 +79,12 @@ function Application() {
         /* 列表是异步渲染的：首次赋值可能被当时的高度限制住，继续追到目标位置。 */
         let attempts = 0;
         const restore = () => {
-          /* 只在内容高度还不够、位置仍被钳在顶部时继续追；用户一旦自己滚动就停手。 */
-          if (++attempts > 30 || scroller.scrollTop !== 0) return;
-          scroller.scrollTop = saved;
+          /* 列表异步加载时高度还不够，scrollTop 会被钳住；等内容够高再落位。 */
+          if (++attempts > 30) return;
+          if (scroller.scrollHeight - scroller.clientHeight >= saved) {
+            if (scroller.scrollTop !== saved) scroller.scrollTop = saved;
+            return;
+          }
           timers.push(window.setTimeout(restore, 100));
         };
         timers.push(window.setTimeout(restore, 100));
