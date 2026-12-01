@@ -57,21 +57,45 @@ function Application() {
   }, []);
   useEffect(() => {
     const key = `hpp.scroll:${top?.key || app.tab}`;
+    const timers: number[] = [];
     let cleanup: (() => void) | undefined;
+    /* 只取当前页面的滚动容器。打开详情页后，分类/搜索页仍挂在 DOM 里，
+       不能再按“第一个可见的 .hpp-scroll”把详情页的位置写回背景页。 */
+    const scrollerFor = () => {
+      const active = top
+        ? [...document.querySelectorAll<HTMLElement>("[data-page-key]")].find(element => element.dataset.pageKey === top.key)
+        : [...document.querySelectorAll<HTMLElement>("[data-page-tab]")].find(element => element.dataset.pageTab === app.tab);
+      return active?.querySelector<HTMLElement>(".hpp-scroll") || null;
+    };
     const attach = () => {
-      const scroller = [...document.querySelectorAll<HTMLElement>(".hpp-scroll")].find(element => element.offsetParent !== null);
+      const scroller = scrollerFor();
       if (!scroller) return false;
       const saved = scrollPositions.get(key) || 0;
-      if (Number.isFinite(saved) && saved > 0) scroller.scrollTop = saved;
       const save = () => { scrollPositions.set(key, scroller.scrollTop); };
+      if (Number.isFinite(saved) && saved > 0) scroller.scrollTop = saved;
       scroller.addEventListener("scroll", save, { passive: true });
-      cleanup = () => scroller.removeEventListener("scroll", save);
+      cleanup = () => { save(); scroller.removeEventListener("scroll", save); };
+      if (saved > 0) {
+        /* 列表是异步渲染的：首次赋值可能被当时的高度限制住，继续追到目标位置。 */
+        let attempts = 0;
+        const restore = () => {
+          /* 只在内容高度还不够、位置仍被钳在顶部时继续追；用户一旦自己滚动就停手。 */
+          if (++attempts > 30 || scroller.scrollTop !== 0) return;
+          scroller.scrollTop = saved;
+          timers.push(window.setTimeout(restore, 100));
+        };
+        timers.push(window.setTimeout(restore, 100));
+      }
       return true;
     };
-    const first = window.setTimeout(attach, 60);
-    const second = window.setTimeout(() => { if (!cleanup) attach(); }, 350);
-    return () => { window.clearTimeout(first); window.clearTimeout(second); cleanup?.(); };
-  }, [top?.key, app.tab]);
+    let tries = 0;
+    const attachWhenReady = () => {
+      if (attach() || ++tries > 10) return;
+      timers.push(window.setTimeout(attachWhenReady, 150));
+    };
+    timers.push(window.setTimeout(attachWhenReady, 0));
+    return () => { for (const timer of timers) window.clearTimeout(timer); cleanup?.(); };
+  }, [top?.key, app.tab, refreshEpoch]);
   useEffect(() => {
     if (!isMobile || app.watching || app.fs) return;
     let startY = 0, startX = 0, pulling = false, distance = 0, eligible = false;
@@ -128,11 +152,11 @@ function Application() {
   return <div className={`absolute inset-0 flex flex-col bg-canvas win-root plat-${app.platform}`} style={isMobile?{"--sat":"max(env(safe-area-inset-top), 12px)","--sab":"max(env(safe-area-inset-bottom), 16px)"} as React.CSSProperties:undefined}>
     {!isMobile&&!app.watching&&<DesktopTitleBar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)}/>}
     <div className="relative flex-1 min-h-0 flex">{!isMobile&&!app.theater&&!app.watching&&<DesktopRail collapsed={collapsed}/>}<main className={`relative flex-1 min-w-0 overflow-hidden win-main ${app.watching?"is-watching-main":app.theater?"is-theater-main":""}`}>
-      <div className="absolute inset-0" inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top} style={{bottom:isMobile&&!top&&!app.fs&&!app.clean&&!app.watching?"calc(40px + var(--sab, 0px))":0}}>
-        <HomePage key={!top && app.tab==="home" ? `home:${refreshEpoch}` : "home"} open={open} manage={manage}/>
+      <div className="absolute inset-0" data-page-tab="home" inert={app.tab!=="home"||!!top} hidden={app.tab!=="home"||!!top} style={{bottom:isMobile&&!top&&!app.fs&&!app.clean&&!app.watching?"calc(40px + var(--sab, 0px))":0}}>
+        <HomePage key={`home:${refreshEpoch}`} open={open} manage={manage}/>
       </div>
-      <div className="absolute inset-0" inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?"calc(40px + var(--sab, 0px))":0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory key={`category:${!top ? refreshEpoch : 0}`} open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
-      {app.stack.map((page,i)=><div key={`${page.key}:${i===app.stack.length-1 ? refreshEpoch : 0}`} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
+      <div className="absolute inset-0" data-page-tab={app.tab} inert={!!top} hidden={app.tab==="home"} style={{bottom:isMobile&&!top?"calc(40px + var(--sab, 0px))":0}}>{app.tab!=="home"&&(!top||top.kind==="media")&&(app.tab==="category"?<PluginCategory key={`category:${refreshEpoch}`} open={open} manage={manage} openContent={(kind,pluginId)=>app.push({kind,pluginId})}/>:app.tab==="search"?<PluginSearch open={open} manage={manage}/>:<LibraryPage open={open} manage={manage} settings={()=>app.push({kind:"settings"})}/>)}</div>
+      {app.stack.map((page,i)=><div key={`${page.key}:${refreshEpoch}`} data-page-key={page.key} className={`absolute inset-0 ${page.kind==="media"?"":"bg-bg"} ${i===app.stack.length-1?"z-30":i===app.stack.length-2&&top?.kind==="media"&&!app.watching?"pointer-events-none":"invisible pointer-events-none"}`}>
         {page.kind==="plugins"?<Plugins onBack={app.pop} focusId={page.focusId}/>:page.kind==="settings"?<ApplicationSettings onBack={app.pop}/>:page.kind==="section"?<SectionRoute {...page} open={open} onBack={app.pop}/>:page.kind==="media"?<MediaPage pluginId={page.pluginId} mediaId={page.mediaId} start={page.start} onBack={app.pop} manage={manage} active={i===app.stack.length-1} onSwitch={(pluginId,mediaId,start)=>app.replace({kind:"media",pluginId,mediaId,start})}/>:<ContentRoute page={page} active={i===app.stack.length-1}/>}
       </div>)}
       {host.authPrompt&&<div className="hpp-global-auth" role="status"><span>{host.authPrompt.message}</span><button onClick={()=>manage(host.authPrompt?.id)}>前往插件登录</button><button onClick={host.clearAuth}>关闭</button></div>}
