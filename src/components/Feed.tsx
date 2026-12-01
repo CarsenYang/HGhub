@@ -582,7 +582,7 @@ export default function Feed({media, position, active=true, preparing=false, err
           const isActive = true;
           return (
             <section
-              key="surface"
+              key={vid}
               style={!isActive && fs ? { display: "none" } : undefined}
               className={`relative w-full h-full snap-start snap-always ${fs && isActive ? "" : "overflow-hidden"}`}>
               {isActive && playUrl ? (
