@@ -176,8 +176,6 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     setBusy(true); setError(""); transitioning.current = reason !== 'refresh';
     if (reason !== 'refresh') { playing.current = false; progress.pause(); }
     if (reason !== "refresh") { void save().catch(() => {}); request.cancelAll(); }
-    /* 保存完上一集的进度后再归零：切到另一集时不能把旧集的快进位置带进新会话。 */
-    if (reason === "play" && ep.id !== current.current?.ep.id) position.current = 0;
     if (n !== sequence.current) return;
     setEpisode(ep);
     const previousSession = session.current;
