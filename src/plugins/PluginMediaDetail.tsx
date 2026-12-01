@@ -169,7 +169,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       void play(current.current.ep, 'refresh', current.current.playlistId);
     }
   }, [active, canPlay]);
-  const play = async (ep: Episode, reason: "play" | "refresh" | "switch" | "fallback" = "play", listId: string | undefined = playlist || undefined, chosen = selection.current, proposedPosition?: number) => {
+  const play = async (ep: Episode, reason: "play" | "refresh" | "switch" | "fallback" = "play", listId: string | undefined = playlist || undefined, chosen = selection.current, proposedPosition?: number, restart = false) => {
     if (!viewActive.current || !canPlay) return;
     const n = ++sequence.current;
     const started = performance.now();
@@ -210,7 +210,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
         /* Old builds did not persist completed/duration. Starting those at the end causes an endless next-episode loop after rewatch. */
         const legacyUnknown = savedProgress !== null && savedProgress !== undefined && savedProgress.completed === undefined && duration === undefined;
         const finished = savedProgress?.completed === true || legacyUnknown || (duration !== undefined && savedProgress !== null && savedProgress.positionSec >= duration - 2);
-        position.current = finished ? 0 : savedProgress?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
+        position.current = restart ? 0 : finished ? 0 : savedProgress?.positionSec ?? proposedPosition ?? 0; refreshed.current = false;
         progress.select(ep.id, position.current);
         current.current = { ep, playlistId: listId };
       }
@@ -374,7 +374,8 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
         target = added[0];
       }
       if (!viewActive.current) return;
-      if (target && !target.locked) await play(target);
+      /* 手指切集从目标集开头播放：不复用上一集的快进位置，也不受其续播记录影响。 */
+      if (target && !target.locked) await play(target, "play", undefined, selection.current, undefined, true);
       else if (target?.locked) setError(target.lockReason || '该分集暂不可播放');
     } catch (e) { if ((e as { code?: string }).code !== 'CANCELLED') setError(pluginError(e)); }
     finally { advancing.current = false; setBusy(false); }

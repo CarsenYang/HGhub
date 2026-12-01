@@ -47,11 +47,8 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
       const duration = saved?.durationSec;
       /* 已播完的集一定从头开始，不能再用本会话里记下的位置或入口位置。 */
       const finished = saved?.completed === true || (duration !== undefined && !!saved && saved.positionSec >= duration - 2);
-      const local = localPositions.current.get(record.id);
-      const position = finished ? 0
-        : local !== undefined && local > 0.5 ? local
-        : saved ? saved.positionSec
-        : seeded ?? 0;
+      /* 只认该集自己的片库进度；本会话的临时位置不能作为新一集的起点，否则会被上一集的回调污染。 */
+      const position = finished ? 0 : saved ? saved.positionSec : seeded ?? 0;
       setStartPosition(position);
       setResumeReady(true);
     })();
@@ -131,6 +128,6 @@ export default function DownloadPlayer({ items, initialId, initialPosition, onCl
       onNextEpisode={index + 1 < ordered.length ? () => switchTo(index + 1) : undefined}
       onPreviousEpisode={index > 0 ? () => switchTo(index - 1) : undefined}
       onEnded={() => { saveProgress(true); if (itemRef.current) localPositions.current.delete(itemRef.current.id); if (index + 1 < ordered.length) setIndex(index + 1); }}
-      onPosition={(time, duration) => { lastProgress.current = Date.now(); positionRef.current = time; durationRef.current = duration; const current = itemRef.current; if (current) localPositions.current.set(current.id, time); if (Date.now() - lastSaved.current > 5000) saveProgress(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; reload(); } }} onPlaying={onPlaying} onStopped={() => { playing.current = false; saveProgress(); }} panels={{ episodes: episodesPanel }} />
+      onPosition={(time, duration) => { if (!playback || playback.id !== item?.id) return; lastProgress.current = Date.now(); positionRef.current = time; durationRef.current = duration; const current = itemRef.current; if (current) localPositions.current.set(current.id, time); if (Date.now() - lastSaved.current > 5000) saveProgress(); }} onFailure={() => { setError("本地播放失败"); if (reloads.current < 3) { reloads.current += 1; reload(); } }} onPlaying={onPlaying} onStopped={() => { playing.current = false; saveProgress(); }} panels={{ episodes: episodesPanel }} />
   </div>;
 }
