@@ -34,8 +34,6 @@ cookie = "0.18"
 futures-util = "0.3"
 axum = "0.7"
 regex = "1"
-# 只解 JPEG 封面做按显示宽度缩放；其余格式一律透传原件。
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

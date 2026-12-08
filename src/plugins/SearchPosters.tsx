@@ -8,7 +8,7 @@ type Poster = { hit: SearchHit; group: SearchHit[]; index: number };
 // Reuses the historical WaterfallCard presentation; each plugin prepares its own protected images in a batch.
 function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; posters: Poster[]; name: string; open: (group: SearchHit[]) => void }) {
   const rows = posters;
-  const urls = useAssetUrls(pluginId, rows.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []), 320);
+  const urls = useAssetUrls(pluginId, rows.flatMap(p => p.hit.item.cover ? [p.hit.item.cover] : []));
   let imageIndex = 0;
   return <>{rows.map(({ hit: { item: v }, group, index }) => {
     const cover = v.cover ? urls[imageIndex++] : undefined;

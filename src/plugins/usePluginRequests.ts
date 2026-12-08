@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { pluginCommand, releaseMedia, type InstalledPlugin } from "./client";
-import { readMetadata, wasSnapshot as snapshotRead } from './metadataCache';
+import { readMetadata } from './metadataCache';
 
 /** Own requests for the lifetime of a view, including requests omitting ctx.signal. */
 export function usePluginRequests() {
@@ -40,6 +40,5 @@ export function usePluginRequests() {
     if (!mounted.current || generation.current !== epoch) throw { code: 'CANCELLED', message: '请求已取消' };
     return value;
   }, []);
-  const wasSnapshot = useCallback((plugin: InstalledPlugin, method: string, args: Record<string, unknown>) => snapshotRead(plugin, method, args), []);
-  return Object.assign(request, { cancelAll, read, wasSnapshot });
+  return Object.assign(request, { cancelAll, read });
 }

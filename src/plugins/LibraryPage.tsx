@@ -34,7 +34,7 @@ export function useLibraryCovers(entries: LibraryEntry[]): Record<string, string
       await Promise.all([...groups].map(async ([pluginId, group]) => {
         for (let start = 0; start < group.assets.length; start += 200) {
           try {
-            const result = await fetchAssetUrls(pluginId, group.assets.slice(start, start + 200), undefined, 256);
+            const result = await fetchAssetUrls(pluginId, group.assets.slice(start, start + 200));
             if (!live) { for (const id of result.sessions) releaseMedia(id); return; }
             sessions.push(...result.sessions);
             result.urls.forEach((url, index) => { next[group.keys[start + index]] = url; });
@@ -109,7 +109,7 @@ function useDownloadCovers(groups: DownloadGroup[], request: ReturnType<typeof u
       const next: Record<string, string> = {};
       await Promise.all([...byPlugin].map(async ([pluginId, bucket]) => {
         try {
-          const result = await fetchAssetUrls(pluginId, bucket.assets, undefined, 256);
+          const result = await fetchAssetUrls(pluginId, bucket.assets);
           if (!live) { for (const id of result.sessions) releaseMedia(id); return; }
           sessions.push(...result.sessions);
           result.urls.forEach((url, index) => { next[bucket.keys[index]] = url; });

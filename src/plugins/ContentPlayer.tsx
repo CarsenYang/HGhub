@@ -7,16 +7,6 @@ import { Notice } from "./BrowsePages";
 import ResolverChooser from "./ResolverChooser";
 
 /** Live, article and feed playback share the provider-owned proxy and resolver chain. */
-const FAILOVER_LIMIT = 4;
-/** 失败后按「下一条流 → 下一个线路 → 下一个解析流」找候选；全部试完返回 null。 */
-function nextCandidate(c: PreparedMedia["choices"], s: PlaybackSelection): PlaybackSelection | null {
-  if (s.streamIndex + 1 < c.source.streams.length) return { ...s, streamIndex: s.streamIndex + 1, resolverStreamIndex: 0 };
-  const order = c.source.servers.map(server => server.id);
-  const at = Math.max(0, order.indexOf(s.serverId ?? order[0] ?? ""));
-  if (at + 1 < order.length) return { ...s, serverId: order[at + 1], streamIndex: 0, resolverStreamIndex: 0 };
-  if (c.resolver && s.resolverStreamIndex + 1 < c.resolver.streams.length) return { ...s, resolverStreamIndex: s.resolverStreamIndex + 1 };
-  return null;
-}
 export default function ContentPlayer({ plugin, action, contentId, active = true, episodeId, playlistId, initialPosition = 0, onPosition, onPlaying, onStopped, onEnded }: {
   plugin: InstalledPlugin; action: "live.prepare" | "article.prepare" | "media.prepare"; contentId: string; active?: boolean;
   episodeId?: string; playlistId?: string; initialPosition?: number;
@@ -24,9 +14,7 @@ export default function ContentPlayer({ plugin, action, contentId, active = true
 }) {
   const request = usePluginRequests(), epoch = useRef(0), session = useRef<PreparedMedia | null>(null);
   const selection = useRef(initialPlaybackSelection(plugin.meta.id)), position = useRef(initialPosition), refreshed = useRef(false);
-  const choicesRef = useRef<PreparedMedia["choices"] | null>(null), failovers = useRef(0);
   const [media, setMedia] = useState<PreparedMedia | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [hint, setHint] = useState("");
   const [choices, setChoices] = useState<PreparedMedia["choices"] | null>(null);
   const prepare = async (reason: "play" | "refresh", chosen = selection.current) => {
     const n = ++epoch.current; request.cancelAll(); setBusy(true); setError("");
@@ -38,7 +26,6 @@ export default function ContentPlayer({ plugin, action, contentId, active = true
       } });
       if (epoch.current !== n) { releaseMedia(result.sessionId); return; }
       selection.current = rememberPlaybackSelection(result, chosen); session.current = result;
-      choicesRef.current = result.choices; failovers.current = 0; setHint("");
       setMedia(result); setChoices(result.choices);
       if (previous && previous.sessionId !== result.sessionId) releaseMedia(previous.sessionId);
       return result.choices.resolverRoute;
@@ -46,34 +33,21 @@ export default function ContentPlayer({ plugin, action, contentId, active = true
       if (epoch.current !== n) return;
       setError(pluginError(e));
       const failure = e as { playbackChoices?: PreparedMedia["choices"] };
-      if (failure.playbackChoices) { choicesRef.current = failure.playbackChoices; setChoices(failure.playbackChoices); }
+      if (failure.playbackChoices) setChoices(failure.playbackChoices);
     } finally { if (epoch.current === n) setBusy(false); }
   };
   useEffect(() => {
-    failovers.current = 0; setHint("");
     if (active) { refreshed.current = false; void prepare("play"); }
     else setMedia(null);
     return () => { epoch.current++; request.cancelAll(); if (session.current) releaseMedia(session.current.sessionId); session.current = null; };
   }, [active, contentId, episodeId, playlistId, plugin.revision]);
-  const change = (update: Partial<PlaybackSelection>) => { refreshed.current = false; failovers.current = 0; setHint(""); void prepare("play", { ...selection.current, ...update }); };
-  /* 播放失败先在同一次解析结果里依次换流、换线路；试完才回落到重新解析。 */
-  const recover = () => {
-    if (busy) return;
-    const planned = choicesRef.current ? nextCandidate(choicesRef.current, selection.current) : null;
-    if (planned && failovers.current < FAILOVER_LIMIT) {
-      failovers.current += 1;
-      selection.current = planned;
-      refreshed.current = true;
-      setHint(`当前线路播放失败，已自动切换线路（${failovers.current}/${FAILOVER_LIMIT}）`);
-      void prepare("play", planned);
-      return;
-    }
-    if (!refreshed.current) { refreshed.current = true; setHint(""); void prepare("refresh"); return; }
-    setHint("");
-    setError("播放失败，请切换播放线路或稍后重试。");
-  };
+  const change = (update: Partial<PlaybackSelection>) => { refreshed.current = false; void prepare("play", { ...selection.current, ...update }); };
   return <section aria-label={action === "live.prepare" ? "直播播放器" : action === "article.prepare" ? "图文视频播放器" : "信息流播放器"}>
-    <Notice error={error}/>{hint && <p className="hpp-muted" role="status">{hint}</p>}<div className="hpp-player-box legacy-inline-player">{media && active ? <PluginPlayer media={media} preparing={busy} active={!busy} position={action === "live.prepare" ? 0 : position.current} onPosition={(t, duration) => { if (media.sessionId !== session.current?.sessionId) return; position.current = t; onPosition?.(t, duration); }} onPlaying={onPlaying} onStopped={onStopped} onEnded={onEnded} onFailure={recover}/> : <div className="hpp-player-empty">{busy ? "正在解析播放地址…" : "等待播放"}</div>}</div>
+    <Notice error={error}/><div className="hpp-player-box legacy-inline-player">{media && active ? <PluginPlayer media={media} preparing={busy} active={!busy} position={action === "live.prepare" ? 0 : position.current} onPosition={(t, duration) => { if (media.sessionId !== session.current?.sessionId) return; position.current = t; onPosition?.(t, duration); }} onPlaying={onPlaying} onStopped={onStopped} onEnded={onEnded} onFailure={() => {
+      if (busy) return;
+      if (!refreshed.current) { refreshed.current = true; void prepare("refresh"); }
+      else setError("播放失败，请切换播放流或手动重试。");
+    }}/> : <div className="hpp-player-empty">{busy ? "正在解析播放地址…" : "等待播放"}</div>}</div>
     <details className="hpp-content-settings" open={error ? true : undefined}><summary>播放设置</summary><div className="hpp-playback-options">{choices && <><ContentPlaybackOptions label="源" choices={choices.source} disabled={busy} server={serverId => change({ serverId: serverId || undefined, streamIndex: 0, resolverStreamIndex: 0 })} stream={streamIndex => change({ streamIndex, resolverStreamIndex: 0 })}/>
       {choices.resolver && <ContentPlaybackOptions label="解析器" choices={choices.resolver} disabled={busy} server={serverId => change({ resolverServers: { ...selection.current.resolverServers, [choices.resolver!.pluginId]: serverId }, resolverStreamIndex: 0 })} stream={resolverStreamIndex => change({ resolverStreamIndex })}/>}</>}
       <button disabled={busy || !active} onClick={() => { refreshed.current = false; void prepare("refresh"); }}>重试播放</button>

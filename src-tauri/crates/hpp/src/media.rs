@@ -28,8 +28,6 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_RESOURCE: usize = 8 * 1024 * 1024;
 const MAX_CACHE_SEGMENT: usize = 16 * 1024 * 1024;
-/// 超过这个体积的封面不做缩放缓冲，直接流式透传，避免预算不足导致封面消失。
-const MAX_IMAGE_TRANSFORM: usize = 4 * 1024 * 1024;
 static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
@@ -401,7 +399,6 @@ impl PluginManager {
         self: &Arc<Self>,
         plugin_id: &str,
         assets: Vec<Value>,
-        width: Option<u64>,
     ) -> Result<Value> {
         if assets.len() > 200 {
             return Err(PluginError::invalid("图片批次过大"));
@@ -432,15 +429,7 @@ impl PluginManager {
             } else {
                 asset
             };
-            // 插件自己的变换优先；插件没有变换时才补一个按显示宽度缩放。
-            asset["transforms"] = if asset["transform"].is_null() {
-                match width {
-                    Some(width) => json!({"image": {"type": "resize", "width": width}}),
-                    None => json!({"image": Value::Null}),
-                }
-            } else {
-                json!({"image": asset["transform"]})
-            };
+            asset["transforms"] = json!({"image":asset["transform"]});
             let index = session.register(resource(
                 plugin_id,
                 &asset,
@@ -973,15 +962,7 @@ async fn proxy_upstream(
             .body(Body::empty())
             .unwrap());
     }
-    /* 超大封面不进入缩放缓冲：直接流式透传原始字节，避免因预算不足丢掉封面。 */
-    let oversized_image = buffered
-        && r.kind == "image"
-        && upstream_headers
-            .get("content-length")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<usize>().ok())
-            .is_some_and(|length| length > MAX_IMAGE_TRANSFORM);
-    if !buffered || oversized_image {
+    if !buffered {
         let mut response = Response::builder().status(status);
         for k in [
             "content-type",
@@ -1086,15 +1067,6 @@ async fn proxy_upstream(
                     content_type = v.into();
                 }
             }
-            Some("resize") => {
-                let width = t["width"].as_u64().unwrap_or(0).clamp(32, 1280) as u32;
-                if content_type.starts_with("image/") {
-                    if let Some(resized) = resize_image(&data, width) {
-                        data = resized;
-                        content_type = "image/jpeg".into();
-                    }
-                }
-            }
             _ => return Err(PluginError::new("UNSUPPORTED", "未知资源变换")),
         }
     }
@@ -1184,19 +1156,6 @@ fn bounded_response(
             Body::from(data[start..end].to_vec())
         })
         .unwrap())
-}
-/// 宿主封面缩放：只解 JPEG，任何解码或编码失败都返回 None，调用方继续用原始字节。
-fn resize_image(data: &[u8], width: u32) -> Option<Vec<u8>> {
-    let source = image::load_from_memory_with_format(data, image::ImageFormat::Jpeg).ok()?;
-    let (source_width, source_height) = (source.width(), source.height());
-    if source_width <= width || source_height == 0 {
-        return None;
-    }
-    let height = ((source_height as f64) * (width as f64) / (source_width as f64)).round().max(1.0) as u32;
-    let resized = source.resize_exact(width, height, image::imageops::FilterType::Triangle);
-    let mut output = Vec::new();
-    resized.write_to(&mut std::io::Cursor::new(&mut output), image::ImageFormat::Jpeg).ok()?;
-    (!output.is_empty()).then_some(output)
 }
 fn rewrite_hls(
     text: &str,
