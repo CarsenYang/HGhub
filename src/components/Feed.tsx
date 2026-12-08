@@ -14,6 +14,8 @@ import { useVerticalSwipe } from './useVerticalSwipe';
 import type { PreparedMedia } from "../plugins/client";
 import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevR, IChevronDown, IChevronUp, IClose, ICommentF, ICompress, IDownload, IExpand, IList, ILockF, IPauseF, IPlayF, ISearch, ISettings, IVol, IVolMute } from "../icons";
 
+/** 长按临时倍速与上滑锁定共用的倍率。 */
+const HOLD_RATE = 3;
 export type PlayerPanel = "detail" | "episodes" | "comments" | "playback";
 type SurfacePanel = PlayerPanel | "more";
 export interface FeedPresentation {
@@ -133,8 +135,8 @@ export default function Feed({media, position, active=true, preparing=false, err
     mode: "idle" | "hold" | "scrub" | "pan"; base: number; width: number; playing: boolean;
   } | null>(null);
 
-  /* 倍速：长按 / 锁定 → 2.0x，否则用基准倍速 */
-  const effRate = holdSpeed || speedLock ? 2 : rate;
+  /* 倍速：长按 / 锁定 → HOLD_RATE，否则用基准倍速 */
+  const effRate = holdSpeed || speedLock ? HOLD_RATE : rate;
   /* 进度条显示百分比（拖动时用拖动值） */
   const barProgress = barPct ?? (duration ? time / duration : 0);
   /* 是否为横屏视频（16:9 等宽大于高） */
@@ -423,7 +425,7 @@ export default function Feed({media, position, active=true, preparing=false, err
       setHoldSpeed(false);
       if (!cancelled && lockArmedRef.current) {
         setSpeedLock(true);
-        toast("已锁定 2.0x 倍速 · 点顶部标签解除", "info");
+        toast(`已锁定 ${HOLD_RATE.toFixed(1)}x 倍速 · 点顶部标签解除`, "info");
       }
       lockArmedRef.current = false;
       setLockArmed(false);
@@ -679,7 +681,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       className={`absolute left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 h-10 rounded-xl backdrop-blur-md elev-2 transition-all duration-200 ${lockArmed ? "bg-primary text-on-primary scale-110" : "hg-chip-strong hg-ink-2"}`}
                       style={{ top: "38%" }}>
                       <ILockF size={16} />
-                      <span className="text-[12.5px] font-bold">{lockArmed ? "松开锁定 2.0x" : "上滑到此锁定倍速"}</span>
+                      <span className="text-[12.5px] font-bold">{lockArmed ? `松开锁定 ${HOLD_RATE.toFixed(1)}x` : "上滑到此锁定倍速"}</span>
                     </div>
                   )}
 
