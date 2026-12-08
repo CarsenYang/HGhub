@@ -120,6 +120,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const scrubTarget = useRef<number | null>(null);
   /* 竖屏下横屏视频适应模式 + 双指无级缩放/平移 */
   const [portraitFit, setPortraitFit] = useState<"contain" | "cover">("contain");
+  /* 桌面端横屏视频默认完整显示；「贴合画面」会裁掉黑边，竖屏短剧在宽窗口里因此能铺满。 */
+  const [desktopFit, setDesktopFit] = useState<"contain" | "cover">("contain");
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0, gesturing: false });
   const swipe = useVerticalSwipe(!isDesktop && active && !controlsLocked && !panel && zoom.scale <= 1.05, preview ? onPrevious : onPreviousEpisode, preview ? onNext : onNextEpisode);
   const pinchRef = useRef<{
@@ -548,7 +550,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   };
 
   const effectiveFit: "contain" | "cover" = isDesktop
-    ? "contain"
+    ? desktopFit
     : isLandscapeVideo
       ? (fs || vpLandscape ? "contain" : portraitFit)
       : (vpLandscape ? "contain" : "cover");
@@ -858,6 +860,7 @@ export default function Feed({media, position, active=true, preparing=false, err
           onLock={lockControls}
           onTheater={undefined}
           onFullscreen={isDesktop ? toggleFull : enterFs}
+          fit={effectiveFit} onFit={isDesktop ? () => setDesktopFit(f => f === "contain" ? "cover" : "contain") : undefined}
           onNext={onNextEpisode} onPrevious={onPreviousEpisode}
           mobile={!isDesktop} onEpisodes={panels.episodes?()=>setPanel("episodes"):undefined} onMore={()=>setPanel("more")}
         />

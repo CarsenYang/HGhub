@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtTime } from "../format";
 import { useSeekInput } from "../useSeekInput";
-import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
+import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, IFit, ILockF, INext, IPauseF, IPlayF, IVol, IVolMute } from "../icons";
 
 type Props = {
   favorite?: boolean; onFavorite?: () => void;
@@ -30,6 +30,7 @@ type Props = {
   onLock: () => void;
   onTheater?: () => void;
   onFullscreen: () => void;
+  fit?: "contain" | "cover"; onFit?: () => void;
   onNext?: () => void; onPrevious?: () => void;
 };
 
@@ -37,7 +38,7 @@ const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 
 export default function PlayerControls({
   favorite=false, onFavorite, mobile=false, onEpisodes, onMore, paused, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
-  visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
+  visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, fit = "contain", onFit, onNext, onPrevious,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -106,6 +107,7 @@ export default function PlayerControls({
         <button className="player-control" aria-label="锁定播放控制" data-tooltip="锁定播放控制" onClick={onLock}><ILockF size={18}/></button>
         {onFavorite&&<button className={`player-control ${favorite?"is-on":""}`} aria-label={favorite?"取消本地收藏":"本地收藏"} aria-pressed={favorite} data-tooltip={favorite?"取消收藏":"收藏"} onClick={onFavorite}>{favorite?<IHeartF size={20}/>:<IHeart size={20}/>}</button>}
         {onEpisodes&&<button className="player-control" aria-label="选集" data-tooltip="选集 E" onClick={onEpisodes}><IList size={21}/></button>}
+        {onFit&&<button className={`player-control ${fit==="cover"?"is-on":""}`} aria-label={fit==="cover"?"完整显示":"贴合画面"} aria-pressed={fit==="cover"} data-tooltip={fit==="cover"?"完整显示（显示黑边）":"贴合画面（去黑边）"} onClick={onFit}><IFit size={19} strokeWidth={1.7}/></button>}
         <button className="player-control" aria-label={fullscreen ? "退出全屏" : "全屏"} data-tooltip={fullscreen ? "退出全屏 Esc" : "全屏 F"} onClick={onFullscreen}>
           {fullscreen ? <ICompress size={19} strokeWidth={1.6} /> : <IExpand size={19} strokeWidth={1.6} />}
         </button>

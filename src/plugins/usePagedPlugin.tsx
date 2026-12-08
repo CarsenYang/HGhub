@@ -19,6 +19,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       const result = ['catalog.list', 'home.getSections', 'home.listSection'].includes(method)
         ? await request.read<Page<T>>(plugin, method, { ...args, cursor, limit }, refresh)
         : await request<Page<T>>("call", { id: plugin.meta.id, method, args: { ...args, cursor, limit } });
+      const fromSnapshot = ['catalog.list', 'home.getSections', 'home.listSection'].includes(method) && request.wasSnapshot(plugin, method, { ...args, cursor, limit });
       if (n !== epoch.current) return;
       if (cursor === undefined) consumed.current.clear(); else consumed.current.add(cursor);
       const oldItems = cursor === undefined ? [] : current.current?.items || [], ids = new Set(oldItems.map(i => i.id));
@@ -26,6 +27,8 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
       const repeated = result.next !== undefined && result.next !== null && consumed.current.has(result.next);
       if (repeated) setWarning("来源返回了重复分页游标，已停止继续加载。");
       current.current = { ...result, items, next: repeated ? null : result.next }; setPage(current.current);
+      // A snapshot paints the first screen; the same view then revalidates in the background.
+      if (fromSnapshot && cursor === undefined && n === epoch.current) window.setTimeout(() => { if (n === epoch.current) void load(undefined, true); }, 0);
     } catch (e) { if (n === epoch.current && (e as { code?: string }).code !== "CANCELLED") setError(pluginError(e)); }
     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
   };

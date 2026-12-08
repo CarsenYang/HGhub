@@ -12,6 +12,8 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/* 封面缩放交给宿主代理：宽度随批次下发，代理按显示尺寸返回 JPEG，失败时原件透传。 */
+
 /* 分类页会同时挂载很多行；限制并发批次，避免一次建立过多会话挤占播放资源。 */
 const MAX_ASSET_BATCHES = 8;
 let activeAssetBatches = 0;
@@ -22,10 +24,10 @@ async function withAssetSlot<T>(task: () => Promise<T>): Promise<T> {
   try { return await task(); }
   finally { activeAssetBatches--; assetWaiters.shift()?.(); }
 }
-async function requestAssetBatch(pluginId: string, assets: ImageRef[]): Promise<{ sessionId: string; urls: string[] }> {
+async function requestAssetBatch(pluginId: string, assets: ImageRef[], width?: number): Promise<{ sessionId: string; urls: string[] }> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await pluginCommand<{ sessionId: string; urls: string[] }>("assets.prepare", { id: pluginId, assets });
+      return await pluginCommand<{ sessionId: string; urls: string[] }>("assets.prepare", { id: pluginId, assets, ...(width ? { width } : {}) });
     } catch (error) {
       if (attempt < 2 && (error as { code?: string }).code === "RATE_LIMITED") {
         await new Promise(resolve => setTimeout(resolve, 350));
@@ -35,9 +37,9 @@ async function requestAssetBatch(pluginId: string, assets: ImageRef[]): Promise<
     }
   }
 }
-async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?: (urls: string[]) => void, cacheImages = true): Promise<{ urls: string[]; sessionId: string | null }> {
+async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?: (urls: string[]) => void, cacheImages = true, width?: number): Promise<{ urls: string[]; sessionId: string | null }> {
   return withAssetSlot(async () => {
-    const result = await requestAssetBatch(pluginId, assets);
+    const result = await requestAssetBatch(pluginId, assets, width);
     if (onPrepared) onPrepared(result.urls);
     if (!cacheImages) return { urls: result.urls, sessionId: result.sessionId };
     let allData = true;
@@ -45,7 +47,8 @@ async function loadAssetBatch(pluginId: string, assets: ImageRef[], onPrepared?:
       try {
         const response = await fetch(url);
         if (!response.ok) throw new Error("fetch failed");
-        return await blobToDataUrl(await response.blob());
+        const blob = await response.blob();
+        return await blobToDataUrl(blob);
       } catch { allData = false; return url; }
     }));
     if (allData) releaseMedia(result.sessionId);
@@ -67,21 +70,21 @@ export async function fetchAssetDataUrl(pluginId: string, asset: ImageRef): Prom
   });
 }
 
-export async function fetchAssetUrls(pluginId: string, assets: ImageRef[], onRaw?: (urls: string[]) => void): Promise<{ urls: string[]; sessions: string[] }> {
+export async function fetchAssetUrls(pluginId: string, assets: ImageRef[], onRaw?: (urls: string[]) => void, width?: number): Promise<{ urls: string[]; sessions: string[] }> {
   if (assets.every(asset => typeof asset === "string" && asset.startsWith("data:image/"))) return { urls: assets as string[], sessions: [] };
   const urls: string[] = [], rawUrls: string[] = [], sessions: string[] = [];
   for (let start = 0; start < assets.length; start += 200) {
     const batch = await loadAssetBatch(pluginId, assets.slice(start, start + 200), prepared => {
       rawUrls.push(...prepared);
       onRaw?.([...rawUrls]);
-    }, false);
+    }, false, width);
     urls.push(...batch.urls);
     if (batch.sessionId) sessions.push(batch.sessionId);
   }
   return { urls, sessions };
 }
 
-export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
+export function useAssetUrls(pluginId: string, assets: ImageRef[], width?: number) {
   const encoded=JSON.stringify(assets);
   const key=`${pluginId}|${encoded}`;
   const [urls,setUrls]=useState<string[]>([]);
@@ -90,21 +93,28 @@ export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
     setUrls([]);
     if(!assets.length)return;
     void (async()=>{
-      const result=await fetchAssetUrls(pluginId,assets,raw=>{if(!disposed)setUrls(raw);});
+      const result=await fetchAssetUrls(pluginId,assets,raw=>{if(!disposed)setUrls(raw);},width);
       if(disposed){for(const id of result.sessions)releaseMedia(id);return;}
       sessions.push(...result.sessions);
       setUrls(result.urls);
     })().catch(()=>{});
     return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
-  },[pluginId,encoded]);return urls;
+  },[pluginId,encoded,width]);return urls;
+}
+/** 封面取不到或链接过期时退回标题首字，避免快照或缓存留下空白海报。 */
+function Cover({ src, title }: { src?: string; title: string }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [src]);
+  if (!src || broken) return <span>{title.slice(0, 2)}</span>;
+  return <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />;
 }
 export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
   const rows=items;
   const assets=rows.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);
-  const urls=useAssetUrls(pluginId,assets);let n=0;
+  const urls=useAssetUrls(pluginId,assets,landscape?720:256);let n=0;
   return <div className={`hpp-cards ${landscape?"hpp-landscape":""}`}>{rows.map((item,index)=>{
     const cover=(landscape?item.backdrop||item.cover:item.cover)?urls[n++]:undefined;
-    return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster">{cover?<img src={cover} alt="" loading="lazy"/>:<span>{item.title.slice(0,2)}</span>}{item.badge&&<small>{item.badge}</small>}</div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
+    return <button className="hpp-media-card" key={`${item.id}-${index}`} onClick={()=>open(item)}><div className="hpp-poster"><Cover src={cover} title={item.title}/>{item.badge&&<small>{item.badge}</small>}</div><strong>{item.title}</strong><p>{[item.year,item.type,item.episodeCount?`${item.episodeCount} 集`:null].filter(Boolean).join(" · ")}</p></button>;
   })}</div>;
 }
 
@@ -127,6 +137,6 @@ export function RowCard({ v, onOpen, cover }: { v: MediaItem; onOpen: () => void
 
 
 export function MediaRow({pluginId,items,open}:{pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void}) {
-  const rows=items,urls=useAssetUrls(pluginId,rows.flatMap(i=>i.cover?[i.cover]:[]));let index=0;
+  const rows=items,urls=useAssetUrls(pluginId,rows.flatMap(i=>i.cover?[i.cover]:[]),256);let index=0;
   return <>{rows.map(item=><RowCard key={item.id} v={item} cover={item.cover?urls[index++]:undefined} onOpen={()=>open(item)}/>)}</>;
 }

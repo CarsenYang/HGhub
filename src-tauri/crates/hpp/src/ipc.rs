@@ -311,6 +311,10 @@ pub async fn dispatch(
                         .as_array()
                         .ok_or_else(|| PluginError::invalid("缺少 assets"))?
                         .clone(),
+                    p["width"]
+                        .as_u64()
+                        .filter(|width| *width >= 32)
+                        .map(|width| width.min(1280)),
                 )
                 .await?
         }
